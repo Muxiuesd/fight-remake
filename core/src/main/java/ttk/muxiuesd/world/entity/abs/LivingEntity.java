@@ -15,6 +15,7 @@ import ttk.muxiuesd.serialization.codecs.builders.LivingEntityCodecBuilder;
 import ttk.muxiuesd.system.EntitySystem;
 import ttk.muxiuesd.system.TimeSystem;
 import ttk.muxiuesd.util.Direction;
+import ttk.muxiuesd.util.FixedTickClock;
 import ttk.muxiuesd.world.World;
 import ttk.muxiuesd.world.cat.CatInt;
 import ttk.muxiuesd.world.cat.CatsHolder;
@@ -61,6 +62,7 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     private LinkedHashMap<StatusEffect, StatusEffect.Data> effects;    //实体的状态效果
     private TaskTimer effectPreTickTimer;
     private TaskTimer effectPreSecondTimer;
+    private TimeSystem timeSystem;          //缓存：逻辑帧间隔由时间系统记录，效果结算要跟着它走
 
     private boolean attacked;               //是否收到攻击的状态
     private TaskTimer attackedTimer;        //被攻击状态持续的计时器
@@ -85,7 +87,7 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
         this.states = new LinkedHashMap<>();
         this.effects = new LinkedHashMap<>();
         this.effectPreTickTimer = Pools.TASK_TIMER.obtain()
-            .setMaxSpan(TimeSystem.TickMaxSpan)
+            .setMaxSpan(FixedTickClock.DEFAULT_TICK_SPAN)
             .setCurSpan(0)
             .setTask(() -> {
                 this.getEffects().forEach((statusEffect, data) -> {
@@ -131,12 +133,27 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     }
 
     /**
+     * 当前逻辑帧的步长（秒）
+     * <p>
+     * 取的是时间系统记录的固定步长（恒为 1 / TPS），不是真实帧间隔，TPS 改了这里跟着变；
+     * 时间系统的引用只查一次，之后一直用缓存
+     * */
+    private float getTickSpan () {
+        if (this.timeSystem == null) {
+            this.timeSystem = this.getEntitySystem().getWorld().getSystem(TimeSystem.class);
+        }
+        return this.timeSystem.getLastTickSpan();
+    }
+
+    /**
      * 活物实体的更新方法，涉及计时器、状态等的更新，不涉及坐标更新
      * */
     @Override
     public void update (float delta) {
         super.update(delta);
 
+        //状态效果每逻辑帧结算一次：TPS 改了这里跟着变
+        this.effectPreTickTimer.setMaxSpan(this.getTickSpan());
         this.updateStatusEffect(delta);
 
         this.getBackpack().update(delta);

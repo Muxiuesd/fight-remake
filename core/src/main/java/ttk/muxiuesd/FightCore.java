@@ -6,7 +6,6 @@ import game.muxiuesd.bedrockcore.app.GameCore;
 import ttk.muxiuesd.event.EventTypes;
 import ttk.muxiuesd.interfaces.FixedTickable;
 import ttk.muxiuesd.lang.FI18N;
-import ttk.muxiuesd.registrant.RegistrantGroup;
 import ttk.muxiuesd.registry.Fonts;
 import ttk.muxiuesd.render.RenderPipe;
 import ttk.muxiuesd.render.RenderProcessorManager;
@@ -18,7 +17,6 @@ import ttk.muxiuesd.render.shader.ShadersReg;
 import ttk.muxiuesd.screen.MainGameScreen;
 import ttk.muxiuesd.screen.StartMenuScreen;
 import ttk.muxiuesd.screen.WorldsMenuScreen;
-import ttk.muxiuesd.system.TimeSystem;
 import ttk.muxiuesd.system.game.GUISystem;
 import ttk.muxiuesd.system.game.InputHandleSystem;
 import ttk.muxiuesd.system.game.SpatialAudioSystem;
@@ -50,9 +48,9 @@ public class FightCore extends GameCore {
     public GUIRenderProcessor guiRenderProcessor;
 
     /**
-     * 固定节拍时钟：把每帧不等长的现实时间折算成这一帧要跑几步逻辑帧
+     * 固定节拍时钟：TPS、每 tick 的固定间隔、这一帧该跑几步逻辑帧都由它决定
      * */
-    private final FixedTickClock tickClock = new FixedTickClock(TimeSystem.TickMaxSpan);
+    private final FixedTickClock tickClock = new FixedTickClock();
 
     @Override
     public void create() {
@@ -88,7 +86,7 @@ public class FightCore extends GameCore {
         Fonts.init();
         FI18N.init();
         EventTypes.init();
-        RegistrantGroup.init();
+        //RegistrantGroup.init();
 
         //初始化着色器调度器
         ShaderScheduler.init();
@@ -116,10 +114,13 @@ public class FightCore extends GameCore {
         Perf.stop();
 
         //逻辑帧更新：核心计算按固定节拍跑，帧率高低与掉帧都不改变它的语义
+        //每步传入的都是同一个标称步长（1 / TPS），跑几步由累加器按真实帧耗时决定
         Perf.start("game_tick");
         int steps = this.tickClock.advance(deltaTime);
+        //每步传入时钟当前的间隔：运行中改过 TPS 之后，这里立刻就是新值
+        float tickSpan = this.tickClock.getTickSpan();
         for (int i = 0; i < steps; i++) {
-            this.tickScreen(TimeSystem.TickMaxSpan);
+            this.tickScreen(tickSpan);
         }
         Perf.stop();
 
@@ -143,7 +144,7 @@ public class FightCore extends GameCore {
     /**
      * 逻辑帧（tick）更新
      * <p>
-     * 与 updateScreen 平级：updateScreen 用真实帧间隔，本方法用固定的 TimeSystem.TickMaxSpan。
+     * 与 updateScreen 平级：updateScreen 用真实帧间隔，本方法用 FixedTickClock 给出的固定步长（TPS 可调）。
      * 它只驱动"内部演化"（实体 AI 决策、速度积分、方块实体与作物），
      * 位移与碰撞、输入、相机、粒子、UI 这些"接触外部"的事仍然每帧在 update 里做
      * */
@@ -151,6 +152,20 @@ public class FightCore extends GameCore {
         if (this.getActiveScreen() instanceof FixedTickable fixedTickable) {
             fixedTickable.tick(tickSpan);
         }
+    }
+
+    /**
+     * 获取固定节拍时钟：TPS 与每 tick 的时间间隔都由它持有
+     * */
+    public FixedTickClock getTickClock () {
+        return this.tickClock;
+    }
+
+    /**
+     * 修改逻辑帧频率，只影响后续的逻辑帧
+     * */
+    public void setTicksPerSecond (int ticksPerSecond) {
+        this.tickClock.setTicksPerSecond(ticksPerSecond);
     }
 
     @Override

@@ -7,26 +7,25 @@ import ttk.muxiuesd.event.poster.EventPosterWorldTick;
 import ttk.muxiuesd.interfaces.Tickable;
 import ttk.muxiuesd.registry.WorldInfoTypes;
 import ttk.muxiuesd.system.abs.WorldSystem;
+import ttk.muxiuesd.util.FixedTickClock;
 import ttk.muxiuesd.util.Info;
 import ttk.muxiuesd.world.World;
 
 /**
  * 时间系统
  * <p>
- * tick 现在由 FightCore 以固定节拍驱动（FightCore#tickScreen -> World#tick -> 本类 tick），
- * delta 恒为 {@link #TickMaxSpan}。本类只负责推进游戏内时间、维护 tick 名单并派发，
- * 不再自己判断"攒够没有"——那样会丢帧，且传下去的 delta 不固定
+ * tick 由 FightCore 以固定节拍驱动（FightCore#tickScreen -> World#tick -> 本类 tick），
+ * delta 恒为 {@link FixedTickClock#getTickSpan()}。TPS 与每 tick 的间隔都由固定节拍时钟持有，
+ * 本类只负责推进游戏内时间、维护 tick 名单并派发，并把最近一次的真实间隔记下来给需要对齐逻辑帧的地方用
  * */
 public class TimeSystem extends WorldSystem implements Tickable {
     public static final Info<Float> GAME_TIME = Info.create("game_time", 0f);
 
     public static final float REAL_SECOND_TO_GAME_MINUTE = 10f; // 游戏时间参数（1秒现实=10分钟游戏时间）
-    /// 逻辑帧频率：1 秒多少次 tick。改它会连带改掉所有按 tick 计算的玩法数值（作物生长、熔炉、状态效果）
-    public static final int TicksPerSecond = 20;
-    /// 每个逻辑帧固定前进的时间（秒），tick 回传的 delta 永远是这个值
-    public static final float TickMaxSpan = 1f / TicksPerSecond;
 
     private float gameTime = 0f;    //游戏内的时间
+    /// 最近一次逻辑帧的固定步长（秒，恒为 1 / TPS）：不是真实帧间隔，给需要与逻辑帧对齐的计时器用
+    private float lastTickSpan = FixedTickClock.DEFAULT_TICK_SPAN;
 
     private final Array<Tickable> tickUpdates;
     private final Array<Tickable> _delayAdd;
@@ -64,11 +63,16 @@ public class TimeSystem extends WorldSystem implements Tickable {
     /**
      * 派发一次逻辑帧
      * <p>
-     * 由 FightCore 的固定节拍驱动，delta 恒为 {@link #TickMaxSpan}；
-     * 名单里的 Tickable（实体 AI、方块实体、作物）都在这个固定步长下演化
+     * 由 FightCore 的固定节拍驱动，delta 恒为 {@link FixedTickClock#getTickSpan()}；
+     * 名单里的 Tickable（实体 AI、方块实体、作物）都在这个固定步长下演化。
+     * <p>
+     * 注意 delta 是**标称步长**，不是"两次 tick 之间的真实间隔"：真实帧耗时只决定一帧跑几步，
+     * 不改变每步的步长；同一帧内连跑多步时，每步拿到的都是同一个值
      * */
     @Override
     public void tick (World world, float delta) {
+        //记录下来：需要与逻辑帧对齐的计时器（比如状态效果的结算间隔）会来取
+        this.lastTickSpan = delta;
         //更新所有的tick
         this.tickUpdates.forEach(t -> t.tick(world, delta));
 
@@ -103,6 +107,13 @@ public class TimeSystem extends WorldSystem implements Tickable {
      * */
     public float getGameTime () {
         return this.gameTime;
+    }
+
+    /**
+     * 最近一次 tick 的真实间隔（秒）
+     * */
+    public float getLastTickSpan () {
+        return this.lastTickSpan;
     }
 
     public boolean isDay () {
