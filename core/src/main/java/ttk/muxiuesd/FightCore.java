@@ -114,13 +114,12 @@ public class FightCore extends GameCore {
         Perf.stop();
 
         //逻辑帧更新：核心计算按固定节拍跑，帧率高低与掉帧都不改变它的语义
-        //每步传入的都是同一个标称步长（1 / TPS），跑几步由累加器按真实帧耗时决定
+        //跑几步由累加器按真实帧耗时决定，每步传入的是这一步应当代表的真实时间
         Perf.start("game_tick");
         int steps = this.tickClock.advance(deltaTime);
-        //每步传入时钟当前的间隔：运行中改过 TPS 之后，这里立刻就是新值
-        float tickSpan = this.tickClock.getTickSpan();
+        float stepDelta = this.tickClock.getStepDelta();
         for (int i = 0; i < steps; i++) {
-            this.tickScreen(tickSpan);
+            this.tickScreen(stepDelta);
         }
         Perf.stop();
 
@@ -137,6 +136,8 @@ public class FightCore extends GameCore {
             Perf.RECORDER.getDataStack().forEach((data) -> {
                 System.out.println("操作：" + data.getName() + " 耗时：" + data.getCostTime() + " 毫秒");
             });
+            System.out.println("逻辑帧：步数=" + steps + " 本帧步长=" + stepDelta + " 秒 TPS="
+                + this.tickClock.getTicksPerSecond() + " 累计丢弃=" + this.tickClock.getDroppedRealTime() + " 秒");
             System.out.println("------");
         }
     }
@@ -144,7 +145,8 @@ public class FightCore extends GameCore {
     /**
      * 逻辑帧（tick）更新
      * <p>
-     * 与 updateScreen 平级：updateScreen 用真实帧间隔，本方法用 FixedTickClock 给出的固定步长（TPS 可调）。
+     * 与 updateScreen 平级：updateScreen 用真实帧间隔，本方法用 {@link FixedTickClock} 给出的
+     * 真实步长（单步上限 {@link FixedTickClock#MAX_TICK_DELTA} 秒）。
      * 它只驱动"内部演化"（实体 AI 决策、速度积分、方块实体与作物），
      * 位移与碰撞、输入、相机、粒子、UI 这些"接触外部"的事仍然每帧在 update 里做
      * */

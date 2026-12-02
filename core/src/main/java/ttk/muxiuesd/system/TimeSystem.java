@@ -15,8 +15,12 @@ import ttk.muxiuesd.world.World;
  * 时间系统
  * <p>
  * tick 由 FightCore 以固定节拍驱动（FightCore#tickScreen -> World#tick -> 本类 tick），
- * delta 恒为 {@link FixedTickClock#getTickSpan()}。TPS 与每 tick 的间隔都由固定节拍时钟持有，
- * 本类只负责推进游戏内时间、维护 tick 名单并派发，并把最近一次的真实间隔记下来给需要对齐逻辑帧的地方用
+ * 频率由 {@link FixedTickClock} 决定，每一步的 delta 是这一步代表的真实时间
+ * （单步上限 {@link FixedTickClock#MAX_TICK_DELTA}）。本类负责推进游戏内时间、
+ * 维护 tick 名单并派发，并把最近一次 tick 的 delta 记下来给需要对齐逻辑帧的地方用。
+ * <p>
+ * 注意 {@code WorldTickEvent} 不跟着逻辑帧走：它在 {@link #update(float)} 里每帧只派发
+ * 一次，避免一帧连跑多步时把订阅者（尤其是 mod）连调好几次
  * */
 public class TimeSystem extends WorldSystem implements Tickable {
     public static final Info<Float> GAME_TIME = Info.create("game_time", 0f);
@@ -24,7 +28,7 @@ public class TimeSystem extends WorldSystem implements Tickable {
     public static final float REAL_SECOND_TO_GAME_MINUTE = 10f; // 游戏时间参数（1秒现实=10分钟游戏时间）
 
     private float gameTime = 0f;    //游戏内的时间
-    /// 最近一次逻辑帧的固定步长（秒，恒为 1 / TPS）：不是真实帧间隔，给需要与逻辑帧对齐的计时器用
+    /// 最近一次逻辑帧的步长（秒）：这一步代表的真实时间，单步上限为 FixedTickClock#MAX_TICK_DELTA
     private float lastTickSpan = FixedTickClock.DEFAULT_TICK_SPAN;
 
     private final Array<Tickable> tickUpdates;
@@ -58,16 +62,21 @@ public class TimeSystem extends WorldSystem implements Tickable {
         if(this.gameTime >= 24f) {
             this.gameTime -= 24f;
         }
+
+        //世界 tick 事件每帧只发一次：逻辑帧一帧可能连跑好几步，放在 tick 里会一帧连发好几次
+        EventBus.post(EventTypes.WORLD_TICK, new EventPosterWorldTick(getWorld(), delta));
     }
 
     /**
      * 派发一次逻辑帧
      * <p>
-     * 由 FightCore 的固定节拍驱动，delta 恒为 {@link FixedTickClock#getTickSpan()}；
-     * 名单里的 Tickable（实体 AI、方块实体、作物）都在这个固定步长下演化。
+     * 由 FightCore 的固定节拍驱动，delta 是这一步代表的真实时间，由
+     * {@link FixedTickClock#getStepDelta()} 给出，不是恒定的 1 / TPS。
+     * 名单里的 Tickable（实体 AI、方块实体、作物）都按这个 delta 演化。
      * <p>
-     * 注意 delta 是**标称步长**，不是"两次 tick 之间的真实间隔"：真实帧耗时只决定一帧跑几步，
-     * 不改变每步的步长；同一帧内连跑多步时，每步拿到的都是同一个值
+     * 按秒积分的逻辑应写成 {@code 变化量 × delta}；按 tick 计数的逻辑只适合
+     * "每 tick 一次"本身就是语义的情况（比如熔炉进度、作物生长概率），
+     * 它们会随实际 tick 数变化
      * */
     @Override
     public void tick (World world, float delta) {
@@ -75,8 +84,6 @@ public class TimeSystem extends WorldSystem implements Tickable {
         this.lastTickSpan = delta;
         //更新所有的tick
         this.tickUpdates.forEach(t -> t.tick(world, delta));
-
-        EventBus.post(EventTypes.WORLD_TICK, new EventPosterWorldTick(getWorld(), delta));
     }
 
     @Override

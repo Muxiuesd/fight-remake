@@ -320,7 +320,7 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
     /**
      * 对实体进行当前速度大小的计算（不改变方向）
      * <p>
-     * 在固定节拍里调用，delta 恒为 {@link ttk.muxiuesd.util.FixedTickClock#getTickSpan()}。
+     * 在固定节拍里调用，delta 是这一步代表的真实时间（{@link ttk.muxiuesd.util.FixedTickClock#getStepDelta()}）。
      * 方块摩擦按 ×(1-摩擦)^(delta×参考帧率) 衰减：tick 是 20Hz、参考帧率取 60，
      * 一个 tick 内乘三次，等价于原来 60fps 下每帧乘一次的表现，帧率再变也不影响手感。
      * 空气阻力（秒级）对所有实体生效；击退中实体同样吃方块摩擦（击退距离因此随地面材质变化）

@@ -185,7 +185,7 @@ description: fight_remake（Java17+libGDX 1.14.2 的 2D 游戏）项目的开发
 | 新方块 / 新附着物不显示（或进世界就空指针） | 渲染器现在由 `Blocks.register` 在注册时**绑到方块原型上**（`block.setRenderer(renderer)`），渲染热路径直接读 `block.getRenderer()`、不再查 `BlockRendererRegistry`。所以方块**必须经 `Blocks.register` 注册**；每格独享的实例（`Botany`、`BlockWithEntity` 的 `createSelf()`）还要复制 `renderer`，否则渲染时空指针（故意 fail fast，不是静默不画） |
 | 破坏方块/植物/墙体时有的出残渣粒子、有的不出现，或粒子颜色不对 | 粒子贴图统一从 `Block.getTextureRegion()` 取（问自己的渲染器），**不要再查 `BlockRendererRegistry`**。所以：① 自定义渲染器持有贴图却没覆写 `getTextureRegion()` → 该物体永远没粒子；② 贴图随状态变化（作物按生长阶段）却只覆写了无参版 → 永远只能取到第 0 帧；③ 墙体也一样——`Walls.register` 会把渲染器绑到原型、`Wall.createSelf` 自动复制到每格实例 |
 | 区块渲染少画了格子 / 新放的方块不出现 | `Chunk` 的 `blocks`/`walls`/`attachments` 三个数组只能经 `setBlock`/`setWall`/`setAttachment` 写——三层占用位图（`blockBits`/`wallBits`/`attachmentBits`）就在这三个方法里维护，绕过它们直接写数组 → 位图不置位 → 渲染直接跳过该格 |
-| 击退"没效果"，或怪被击退时原地不动 | 击退只设一次冲量，衰减交给 `EntitySystem.calculateEntityCurSpeed`（按方块摩擦，所以距离随地面材质变化）。**任何在状态机之外直接 `setVelocity` 的逻辑都必须先判 `isKnockback()`**，否则它会在 `super.update()` 之后把击退速度盖掉，而状态机又被 `isKnockback()` 冻结，表现为"被击退却不动"（历史缺陷 `N-A3`：`PathFindingEntity.fleeFrom` / `updateStuck`）。也**不要**在实体里自己维护击退速度向量与衰减：会和统一摩擦重复实现，撞墙时还会"贴着墙抖"（`N-C6`） |
+| 逻辑帧一帧内某段代码连跑了 2–5 次（粒子成串、mod 回调重复、音效叠在一起） | 逻辑帧由 `FixedTickClock` 的累加器按 TPS 折算，**一帧可能连跑多步**（`MAX_STEPS_PER_FRAME`，帧耗时 ≥0.25 秒时吃满 5 步）。"一帧只该发生一次"的副作用——生成实体 / 粒子、开火、播音效、发事件包、改 UI 或相机——**必须放 `update()`，不能放 `tick()`**；`WorldTickEvent` 已由 `TimeSystem.update` 每帧只派发一次，别再挪回 `tick()` |
 
 ## 十一、新增一个生物 / 实体
 

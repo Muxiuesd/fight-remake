@@ -39,12 +39,16 @@ public class BlockEntityFurnace extends BlockEntity implements Codecable<BlockEn
     );
 
 
+    /** 粒子掷骰的间隔，原本每 tick（1/20 秒）掷一次，挪到 update 后靠它限流 */
+    private static final float PARTICLE_SPAN = 0.05f;
+
     private int curEnergy = 0;  //能量，每tick减1
     private int curTick = 0;
     private InteractSlot inputInteractSlot;
     private InteractSlot outputInteractSlot;
     private InteractSlot fuelInteractSlot;
     private PointLight light;
+    private float particleTimer = 0f;   //粒子限流计时
 
     public BlockEntityFurnace (BlockPos blockPos) {
         super(BlockEntities.FURNACE, blockPos);
@@ -150,8 +154,6 @@ public class BlockEntityFurnace extends BlockEntity implements Codecable<BlockEn
 
     @Override
     public void tick (World world, float delta) {
-        this.workingParticle(world);
-
         Inventory inventory = getInventory();
         ItemStack inputStack = inventory.getItemStack(this.getInputSlotIndex());
         ItemStack fuelStack = inventory.getItemStack(this.getFuelSlotIndex());
@@ -243,6 +245,13 @@ public class BlockEntityFurnace extends BlockEntity implements Codecable<BlockEn
         if (this.isWorking()) {
             LightSystem lightSystem = getWorld().getSystem(LightSystem.class);
             lightSystem.useLight(this.light);
+        }
+
+        //粒子是表现层，放 update 里按真实时间限流：tick 一帧可能连跑好几步，放那边会一帧连发好几个
+        this.particleTimer += delta;
+        if (this.particleTimer >= PARTICLE_SPAN) {
+            this.particleTimer -= PARTICLE_SPAN;
+            this.workingParticle(getWorld());
         }
     }
 
