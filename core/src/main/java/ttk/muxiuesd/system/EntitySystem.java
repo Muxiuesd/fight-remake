@@ -1,5 +1,6 @@
 package ttk.muxiuesd.system;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Rectangle;
@@ -33,11 +34,7 @@ import ttk.muxiuesd.world.entity.EntityLoadTask;
 import ttk.muxiuesd.world.entity.EntityType;
 import ttk.muxiuesd.world.entity.EntityUnloadTask;
 import ttk.muxiuesd.world.entity.ItemEntity;
-import ttk.muxiuesd.world.entity.abs.Bullet;
-import ttk.muxiuesd.world.entity.abs.Enemy;
-import ttk.muxiuesd.world.entity.abs.Entity;
-import ttk.muxiuesd.world.entity.abs.LivingEntity;
-import ttk.muxiuesd.world.entity.abs.PathFindingEntity;
+import ttk.muxiuesd.world.entity.abs.*;
 import ttk.muxiuesd.world.entity.player.Player;
 import ttk.muxiuesd.world.hitbox.Hitbox;
 import ttk.muxiuesd.world.hitbox.RectHitbox;
@@ -609,15 +606,24 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
             for (Entity entity : this.entities) {
                 Hitbox hitbox = entity.getBodyHitbox();
                 if (hitbox instanceof RectHitbox rectHitbox){
+                    //画碰撞箱方框
                     Rectangle box = rectHitbox.getRectangle();
+                    float curSpeed = entity.getCurSpeed();
+                    if (curSpeed == 0f) batch.setColor(Entity.DEBUG_BOX_STATIC);
+                    else if (Math.abs(curSpeed) <= 8f) batch.setColor(Entity.DEBUG_BOX_MOVING_SLOW);
+                    else if (Math.abs(curSpeed) > 8f) batch.setColor(Entity.DEBUG_BOX_MOVING_FAST);
                     batch.rect(box.x, box.y, box.width, box.height);
+                    batch.setColor(Color.WHITE);
                 }
+
                 Vector2 entityCenter = entity.getCenterPos();
                 if (entity instanceof LivingEntity livingEntity) {
                     batch.line(entityCenter, new Vector2(entityCenter).add(livingEntity.getDirection().toVector2()));
                 }else {
                     batch.line(entityCenter, new Vector2(entityCenter).add(entity.getVelocity().scl(1)));
                 }
+
+                batch.setColor(Color.WHITE);
             }
         }
     }
