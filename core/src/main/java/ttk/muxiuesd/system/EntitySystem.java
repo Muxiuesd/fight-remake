@@ -207,6 +207,14 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
 
         this.updateEntities(delta);
 
+        //运动速度结算：必须在本帧所有"意图写入"之后、位移与碰撞之前。
+        //玩家输入在 PlayerSystem.update 里写速度（比本系统早），AI 在本方法的 updateEntities 里写，
+        //而位移在 GroundEntityCollisionSystem.update 里（比本系统晚）——放在 tick 里结算会晚一帧：
+        //位移已经用满速跑完，下一帧意图又把速度写回满速，摩擦等于没生效。
+        for (Entity<?> entity : this.updatableEntity) {
+            this.calculateEntityCurSpeed(entity, this.chunkSystem, delta);
+        }
+
         //实体集合的维护每帧做一次：放在 tick 里的话一帧补跑多步就会重复跑，徒增开销
         this.calculateNeedActiveEntity();
         this.calculateInactionEntity();
@@ -218,11 +226,6 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
     public void tick (World world, float delta) {
         //每一个可更新实体的tick更新（AI 决策）
         this.updatableEntity.forEach(entity -> entity.tick(world, delta));
-
-        //运动速度的计算改到固定节拍里：delta 恒为固定步长，帧率再高也不会多乘一次摩擦
-        for (Entity<?> entity : this.updatableEntity) {
-            this.calculateEntityCurSpeed(entity, this.chunkSystem, delta);
-        }
     }
 
     /**
@@ -320,10 +323,15 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
     /**
      * 对实体进行当前速度大小的计算（不改变方向）
      * <p>
-     * 在固定节拍里调用，delta 是这一步代表的真实时间（{@link ttk.muxiuesd.util.FixedTickClock#getStepDelta()}）。
-     * 方块摩擦按 ×(1-摩擦)^(delta×参考帧率) 衰减：tick 是 20Hz、参考帧率取 60，
-     * 一个 tick 内乘三次，等价于原来 60fps 下每帧乘一次的表现，帧率再变也不影响手感。
-     * 空气阻力（秒级）对所有实体生效；击退中实体同样吃方块摩擦（击退距离因此随地面材质变化）
+     * 在 {@link #update(float)} 里、本帧所有意图写入之后调用（位移与碰撞在本系统之后）。
+     * <ul>
+     *     <li>意图驱动（活物且未击退）：驱动方每帧把速度重写一次，这里用固定因子 {@code (1-摩擦)} 削一次，
+     *     稳态速度 = 基准速度 × (1-摩擦)，与 TPS、帧率都无关</li>
+     *     <li>惯性驱动（击退、物品、鱼钩）：没人重写速度，按 {@code (1-摩擦)^(delta×参考帧率)} 衰减，
+     *     一秒累计 ×(1-摩擦)^60，跨帧率一致</li>
+     * </ul>
+     * 空气阻力（秒级）只作用于惯性实体：意图实体的速度每帧被重写，再叠一个秒级阻力会变成帧率相关。
+     * 击退中实体照常吃方块摩擦，所以击退距离随地面材质变化
      */
     private void calculateEntityCurSpeed (Entity entity, ChunkSystem cs, float delta) {
         //对于速度为0的实体不进行速度更新
@@ -336,14 +344,19 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
             return;
         }
 
-        float airDrag = (float) Math.pow(1f - Fight.AIR_FRICTION.getValue(), delta);    //空气阻力的影响（秒级）
-
         //子弹实体不受方块摩擦力影响，只受空气阻力
         if (entity instanceof Bullet bullet) {
+            float airDrag = (float) Math.pow(1f - Fight.AIR_FRICTION.getValue(), delta);
             bullet.setVelX(bullet.getVelX() * airDrag);
             bullet.setVelY(bullet.getVelY() * airDrag);
             return;
         }
+
+        //意图驱动：这一帧的速度是驱动方刚写进来的（玩家输入 / AI 追击），
+        //摩擦是"地形对这一帧行走速度的限制"，所以用固定因子；驱动方每帧都会重写，
+        //稳态速度 = 基准速度 × (1 - 摩擦)，与 TPS、帧率都无关
+        //惯性驱动：没有驱动方重写（击退、物品、鱼钩），按秒衰减，跨帧率表现一致
+        boolean intentDriven = entity instanceof LivingEntity living && !living.isKnockback();
 
         float curSpeed = entity.getCurSpeed();
 
@@ -354,8 +367,7 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
             Block block = cs.getBlock(entityCenter.x, entityCenter.y);
             if (block != null) {
                 float scale = Math.max(0f, 1f - block.getProperty().getFriction());
-                //按固定节拍换算：tick 20Hz × 参考帧率 60 = 一个 tick 乘三次，对齐原来 60fps 的手感
-                curSpeed *= (float) Math.pow(scale, delta * REFERENCE_FPS);
+                curSpeed *= intentDriven ? scale : (float) Math.pow(scale, delta * REFERENCE_FPS);
             }
         }
 
@@ -366,8 +378,13 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
         }
 
         entity.setCurSpeed(curSpeed);
-        //应用空气阻力
-        entity.setVelocity(entity.getVelX() * airDrag, entity.getVelY() * airDrag);
+
+        //空气阻力是秒级连续量：只作用于没有驱动方重写的惯性实体，
+        //否则它会和上面的固定因子叠成"每帧再乘一次"，变成帧率相关
+        if (!intentDriven) {
+            float airDrag = (float) Math.pow(1f - Fight.AIR_FRICTION.getValue(), delta);
+            entity.setVelocity(entity.getVelX() * airDrag, entity.getVelY() * airDrag);
+        }
 
         if (entity == getPlayer()) {
             Log.print(TAG(), "玩家当前速度：" + entity.getCurSpeed());
