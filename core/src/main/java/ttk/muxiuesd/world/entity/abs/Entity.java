@@ -1,5 +1,6 @@
 package ttk.muxiuesd.world.entity.abs;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Disposable;
 import game.muxiuesd.bedrockcore.app.interfaces.Updateable;
@@ -38,6 +39,10 @@ import ttk.muxiuesd.world.hitbox.RectHitbox;
  */
 public abstract class Entity<T extends Entity<T>>
     implements ID<T>, ICatData, Disposable, Updateable, Tickable {
+
+    public static final Color DEBUG_BOX_MOVING_FAST = new Color(1f, 0.419608f, 0.290196f, 1f);
+    public static final Color DEBUG_BOX_MOVING_SLOW   = new Color(0.180392f, 0.768627f, 0.713725f, 1f);
+    public static final Color DEBUG_BOX_STATIC = new Color(0.356863f, 0.490196f, 0.694118f, 1f);
 
     /**
      * 基础实体的现代化编解码器
