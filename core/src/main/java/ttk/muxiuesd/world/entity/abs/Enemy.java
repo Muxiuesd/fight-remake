@@ -21,7 +21,7 @@ import ttk.muxiuesd.world.entity.player.Player;
 /**
  * 敌人实体抽象类
  * <p>
- * 继承寻路实体，追击目标时通过 {@link PathFindingEntity#walkToTarget} 走流场寻路
+ * 继承寻路实体，追击目标时通过 {@link PathFindingEntity#chaseTarget} 走流场寻路
  * <p>
  * 攻击模式：远程攻击 {@link #remoteAttack} 与近战攻击 {@link #meleeAttack}，
  * 通过统一入口 {@link #attack} 分发（默认远程，近战敌人覆写为近战攻击）

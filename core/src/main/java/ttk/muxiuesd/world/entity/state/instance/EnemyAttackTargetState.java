@@ -17,15 +17,20 @@ public class EnemyAttackTargetState<T extends Enemy<?>> extends StateEnemy<T> {
     }
 
     @Override
-    public void handle (World world, T entity, float delta) {
-        //有目标
-        if (entity.checkTarget()) {
-            entity.walkToTarget(entity.getCurTarget());
-            entity.attack(delta);
-        }else {
-            //没目标就休息一下或者随机游走
+    public void tick (World world, T entity, float delta) {
+        //决策：目标没了就休息一下或者随机游走
+        if (!entity.checkTarget()) {
             if (MathUtils.random(0, 1f) <= 0.7f) entity.setState(Enemy.STATE_REST);
             else entity.setState(Enemy.STATE_RANDOM_WALK);
+        }
+    }
+
+    @Override
+    public void handle (World world, T entity, float delta) {
+        //目标由 tick 维护，这里只负责走位和攻击
+        if (entity.hasTarget()) {
+            entity.chaseTarget(entity.getCurTarget(), delta);
+            entity.attack(delta);
         }
     }
 }

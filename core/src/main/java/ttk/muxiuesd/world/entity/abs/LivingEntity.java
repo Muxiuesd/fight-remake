@@ -13,9 +13,7 @@ import ttk.muxiuesd.registry.Sounds;
 import ttk.muxiuesd.serialization.codecs.builders.EntityCodecBuilder;
 import ttk.muxiuesd.serialization.codecs.builders.LivingEntityCodecBuilder;
 import ttk.muxiuesd.system.EntitySystem;
-import ttk.muxiuesd.system.TimeSystem;
 import ttk.muxiuesd.util.Direction;
-import ttk.muxiuesd.util.FixedTickClock;
 import ttk.muxiuesd.world.World;
 import ttk.muxiuesd.world.cat.CatInt;
 import ttk.muxiuesd.world.cat.CatsHolder;
@@ -60,9 +58,7 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     private LinkedHashMap<String, LivingEntityState<T>> states; //状态机
     private LivingEntityState<T> curState;                      //当前状态
     private LinkedHashMap<StatusEffect, StatusEffect.Data> effects;    //实体的状态效果
-    private TaskTimer effectPreTickTimer;
     private TaskTimer effectPreSecondTimer;
-    private TimeSystem timeSystem;          //缓存：逻辑帧间隔由时间系统记录，效果结算要跟着它走
 
     private boolean attacked;               //是否收到攻击的状态
     private TaskTimer attackedTimer;        //被攻击状态持续的计时器
@@ -86,15 +82,6 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
         setSize(DEFAULT_SIZE);
         this.states = new LinkedHashMap<>();
         this.effects = new LinkedHashMap<>();
-        this.effectPreTickTimer = Pools.TASK_TIMER.obtain()
-            .setMaxSpan(FixedTickClock.DEFAULT_TICK_SPAN)
-            .setCurSpan(0)
-            .setTask(() -> {
-                this.getEffects().forEach((statusEffect, data) -> {
-                    statusEffect.applyEffectTick(this, data.getLevel());
-                });
-            }
-            );
         this.effectPreSecondTimer = Pools.TASK_TIMER.obtain()
             .setMaxSpan(1f)
             .setCurSpan(0)
@@ -133,27 +120,12 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     }
 
     /**
-     * 当前逻辑帧的步长（秒）
-     * <p>
-     * 取的是时间系统记录的固定步长（恒为 1 / TPS），不是真实帧间隔，TPS 改了这里跟着变；
-     * 时间系统的引用只查一次，之后一直用缓存
-     * */
-    private float getTickSpan () {
-        if (this.timeSystem == null) {
-            this.timeSystem = this.getEntitySystem().getWorld().getSystem(TimeSystem.class);
-        }
-        return this.timeSystem.getLastTickSpan();
-    }
-
-    /**
      * 活物实体的更新方法，涉及计时器、状态等的更新，不涉及坐标更新
      * */
     @Override
     public void update (float delta) {
         super.update(delta);
 
-        //状态效果每逻辑帧结算一次：TPS 改了这里跟着变
-        this.effectPreTickTimer.setMaxSpan(this.getTickSpan());
         this.updateStatusEffect(delta);
 
         this.getBackpack().update(delta);
@@ -161,8 +133,6 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
         this.attackedTimer.isReady();
         this.effectPreSecondTimer.update(delta);
         this.effectPreSecondTimer.isReady();
-        this.effectPreTickTimer.update(delta);
-        this.effectPreTickTimer.isReady();
 
         //击退计时（放在状态机之前：击退结束时本帧立即恢复状态机）
         //速度衰减不在这里做，交给 EntitySystem.calculateEntityCurSpeed 按方块摩擦统一处理
@@ -176,6 +146,25 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
         if (this.swingHandTimer != null) {
             this.swingHandTimer.update(delta);
             this.swingHandTimer.isReady();
+        }
+    }
+
+    /**
+     * 逻辑帧更新：状态机的决策部分
+     * <p>
+     * {@link #update} 负责表现、计时器、攻击判定这些每帧的事；
+     * 这里只把"选目标、换状态"放到固定节拍上，帧率再高也不会多决策几次
+     * */
+    @Override
+    public void tick (World world, float delta) {
+        super.tick(world, delta);
+
+        //状态效果按逻辑帧结算：tick 跑几次就结算几次，与帧率无关（毒、治疗都靠它）
+        this.effects.forEach((statusEffect, data) -> statusEffect.applyEffectTick(this, data.getLevel()));
+
+        //击退中暂停状态机，避免决策出来的速度盖掉击退速度
+        if (!this.isKnockback() && this.getCurState() != null) {
+            this.getCurState().tick(world, (T) this, delta);
         }
     }
 
@@ -220,14 +209,6 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     @Override
     public boolean isKnockback () {
         return this.knockbackActive;
-    }
-
-    /**
-     * 活物实体是受控运动体：每帧由状态机（或玩家输入）写入速度意图
-     */
-    @Override
-    public boolean hasIntent () {
-        return true;
     }
 
     /**
@@ -662,12 +643,10 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
         super.dispose();
         //回收计时器
         Pools.TASK_TIMER.free(this.attackedTimer);
-        Pools.TASK_TIMER.free(this.effectPreTickTimer);
         Pools.TASK_TIMER.free(this.effectPreSecondTimer);
         Pools.TASK_TIMER.free(this.knockbackTimer);
 
         this.attackedTimer = null;
-        this.effectPreTickTimer = null;
         this.effectPreSecondTimer = null;
         this.knockbackTimer = null;
 

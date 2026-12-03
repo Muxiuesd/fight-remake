@@ -4,6 +4,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector2;
 import game.muxiuesd.bedrockcore.util.TaskTimer;
+import ttk.muxiuesd.interfaces.Tickable;
 import ttk.muxiuesd.registry.Pools;
 import ttk.muxiuesd.system.abs.WorldSystem;
 import ttk.muxiuesd.util.Direction;
@@ -26,7 +27,7 @@ import ttk.muxiuesd.world.entity.player.Player;
  * 2. 目标移动超过阈值（{@link #TARGET_MOVE_THRESHOLD}）
  * 3. 墙体变更（{@link #onWallChanged} 标记脏）
  */
-public class PathfindingSystem extends WorldSystem {
+public class PathfindingSystem extends WorldSystem implements Tickable {
     /// 流场重建周期（秒）
     public static final float REBUILD_SPAN = 0.4f;
     /// 目标移动多少格后触发重建
@@ -46,10 +47,11 @@ public class PathfindingSystem extends WorldSystem {
 
     /// A* 寻路服务（供实体走独立目标用）
     private final AStarPathfinder aStarPathfinder = new AStarPathfinder();
-    /// 每帧 A* 计算预算（防止大量实体同时寻路导致卡帧）
-    private static final int A_STAR_BUDGET_PER_FRAME = 4;
-    private int aStarUsedThisFrame = 0;    //本帧已使用的 A* 计算次数
+    /// 每逻辑帧 A* 计算预算（防止大量实体同时寻路导致卡帧；决策在 tick 里发起，预算就按 tick 算）
+    private static final int A_STAR_BUDGET_PER_TICK = 8;
+    private int aStarUsedThisTick = 0;     //本逻辑帧已使用的 A* 计算次数
     private long wallVersion = 0;          //墙体版本号（墙体变更时 +1，供 A* 路径失效判断）
+    private Entity<?> flowFieldTarget;     //当前流场的目标实体（玩家），用于判断目标是否共享
 
     public PathfindingSystem (World world) {
         super(world);
@@ -63,12 +65,15 @@ public class PathfindingSystem extends WorldSystem {
     @Override
     public void initialize () {
         this.es = getWorld().getSystem(EntitySystem.class);
+        //流场重建放到逻辑帧里：与实体的决策同频，重建时机不再随帧率漂移
+        //注册顺序决定 tick 顺序，本系统在 MainWorld 里先于 EntitySystem 注册，所以流场先建、实体后决策
+        getWorld().getSystem(TimeSystem.class).add(this);
     }
 
     @Override
-    public void update (float delta) {
-        //每帧重置 A* 预算
-        this.aStarUsedThisFrame = 0;
+    public void tick (World world, float delta) {
+        //每逻辑帧重置 A* 预算：决策都在 tick 里发起，预算跟着 tick 走
+        this.aStarUsedThisTick = 0;
 
         if (this.es == null) return;
         Player player = this.es.getPlayer();
@@ -113,6 +118,24 @@ public class PathfindingSystem extends WorldSystem {
         }
         this.flowField.build(this.cs, center.x, center.y, maxRadius);
         this.lastTargetPos = center;
+        this.flowFieldTarget = player;
+    }
+
+    /**
+     * 判断某个实体是不是当前流场的目标
+     * <p>
+     * 追踪同一个目标的实体都走这张共享流场（O(1) 查询）；
+     * 目标不是它的时候，实体应该改用 A* 走独立路径。
+     */
+    public boolean isFlowFieldTarget (Entity<?> entity) {
+        return entity != null && entity == this.flowFieldTarget;
+    }
+
+    /**
+     * 获取当前流场的目标实体（还没建过场时为 null）
+     */
+    public Entity<?> getFlowFieldTarget () {
+        return this.flowFieldTarget;
     }
 
     /**
@@ -167,9 +190,9 @@ public class PathfindingSystem extends WorldSystem {
     public PathWay findPath (float startX, float startY,
                              float targetX, float targetY,
                              float entityRadius, boolean canSwim) {
-        //预算耗尽：本帧不再计算（调用方下帧重试）
-        if (this.aStarUsedThisFrame >= A_STAR_BUDGET_PER_FRAME) return null;
-        this.aStarUsedThisFrame++;
+        //预算耗尽：本逻辑帧不再计算（调用方下帧重试）
+        if (this.aStarUsedThisTick >= A_STAR_BUDGET_PER_TICK) return null;
+        this.aStarUsedThisTick++;
         return this.aStarPathfinder.findPath(
             this.cs,
             startX, startY,

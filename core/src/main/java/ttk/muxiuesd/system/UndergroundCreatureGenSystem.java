@@ -4,6 +4,7 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import game.muxiuesd.bedrockcore.util.TaskTimer;
 import ttk.muxiuesd.Fight;
+import ttk.muxiuesd.interfaces.Tickable;
 import ttk.muxiuesd.interfaces.world.entity.CreatureGenFactory;
 import ttk.muxiuesd.registry.EntityTypes;
 import ttk.muxiuesd.system.abs.EntityGenSystem;
@@ -18,14 +19,17 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 地下生物生成
  * */
-public class UndergroundCreatureGenSystem extends EntityGenSystem<CreatureGenFactory<?>> implements Runnable {
+public class UndergroundCreatureGenSystem extends EntityGenSystem<CreatureGenFactory<?>> implements Runnable, Tickable {
     private int maxCount = 20;  //玩家周围最大的生物数量
     private float maxGenSpan = 5f;      //生成时间间隔，现实秒
     private TaskTimer genTimer; //生成计时器，到时间自动执行
+    /// 本帧是否要生成：tick 里只做判定和计时，真正的生成放到每帧一次的 update 里做
+    private boolean pendingGen = false;
 
     public UndergroundCreatureGenSystem (World world) {
         super(world, new ConcurrentHashMap<>(), 8, 20);
-        this.genTimer = new TaskTimer(this.maxGenSpan, this);
+        //计时器到点只置标志，生成动作交给 update
+        this.genTimer = new TaskTimer(this.maxGenSpan, () -> this.pendingGen = true);
     }
 
     @Override
@@ -33,10 +37,20 @@ public class UndergroundCreatureGenSystem extends EntityGenSystem<CreatureGenFac
         super.initialize();
 
         addGenFactory(Fight.ID("puffer_fish"), new PufferFishGenFactory());
+        //生成判定放到逻辑帧，理由同 MonsterGenerationSystem
+        getTimeSystem().add(this);
     }
 
     @Override
     public void update (float delta) {
+        //真正的生成每帧最多一次
+        if (!this.pendingGen) return;
+        this.pendingGen = false;
+        this.run();
+    }
+
+    @Override
+    public void tick (World world, float delta) {
         //非白天不刷生物
         if (!getTimeSystem().isDay()) return;
         //玩家不存在（如未初始化）不刷生物

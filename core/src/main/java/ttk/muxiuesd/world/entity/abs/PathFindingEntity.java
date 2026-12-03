@@ -20,7 +20,7 @@ import ttk.muxiuesd.world.entity.pathfinding.PathWay;
  * <p>
  * 寻路实体有不同的本能行为：
  * <ul>
- *   <li>本能靠近目标：{@link #walkToTarget}（如史莱姆追玩家，受击不会逃跑）</li>
+ *   <li>本能靠近目标：{@link #chaseTarget}（如史莱姆追玩家，受击不会逃跑）</li>
  *   <li>本能与目标保持距离：{@link #keepDistance}（如远程攻击实体、部分生物）</li>
  *   <li>被动型实体：受击后远离攻击者（需调用 {@link #setFleeWhenHurt} 开启）</li>
  * </ul>
@@ -50,7 +50,7 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
     private float unstuckTimer;         //脱困进行时间
     private boolean unstucking;         //是否正在脱困
 
-    /// A* 路径跟随（moveToPosition 用）
+    /// A* 路径跟随（navigateTo 用）
     private PathWay currentPathWay;  //当前路径（null = 无）
     private float pathTargetX, pathTargetY;   //路径的目标坐标（判断路径是否过期）
     private int pathIndex;                    //当前推进到的路径点索引
@@ -129,8 +129,9 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
             this.lastSamplePos.set(pos);
         }
 
-        //卡住：开始脱困
-        if (this.stuckTime >= STUCK_TIME_THRESHOLD) {
+        //卡住：丢掉当前路径（下次 navigateTo 会重新算一条，可能绕开挡路的墙），开始脱困
+        if (!this.unstucking && this.stuckTime >= STUCK_TIME_THRESHOLD) {
+            this.stopNavigation();
             this.unstucking = true;
         }
 
@@ -207,42 +208,54 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
     }
 
     /**
-     * 本能靠近目标（如史莱姆追玩家）
+     * 追踪目标实体
      * <p>
-     * 优先走流场寻路，流场不可用时回退直线走向目标
-     * @param target 要走向的目标实体
+     * 目标就是当前流场的目标（玩家）时走共享流场：一次构建全员共享，O(1) 查询，不占 A* 预算；
+     * 目标不是流场目标（另一个实体）时改走 A* 独立路径。
+     * @param target 要追踪的目标实体
+     * @param delta  本帧真实耗时（秒），A* 重试冷却按它递减
      */
-    public void walkToTarget (Entity<?> target) {
+    public void chaseTarget (Entity<?> target, float delta) {
         //无目标或目标死亡时不做任何移动
         if (target == null || (target instanceof LivingEntity<?> livingEntity && livingEntity.isDeath())) {
+            this.stopNavigation();
             this.setVelocity(0, 0);
             return;
         }
 
-        //优先使用流场寻路：大量实体共享一个流场，O(1) 查询方向，性能高
-        Direction flowDir = this.getFlowDirection();
-        if (flowDir != null) {
-            setVelocity(flowDir.getX(), flowDir.getY());
+        PathfindingSystem pathfindingSystem = this.getPathfindingSystem();
+        if (pathfindingSystem != null && pathfindingSystem.isFlowFieldTarget(target)) {
+            //共享目标：丢掉 A* 路径，改走流场
+            this.stopNavigation();
+            Direction flowDir = this.getFlowDirection();
+            if (flowDir != null) {
+                setVelocity(flowDir.getX(), flowDir.getY());
+                setCurSpeed(getSpeed());
+                return;
+            }
+            //回退：流场不可达（被墙围死/未生成）时保持原来的直线走向目标
+            Direction direction = new Direction(target.getX() - getX(), target.getY() - getY());
+            setVelocity(direction.getX(), direction.getY());
             setCurSpeed(getSpeed());
             return;
         }
 
-        //回退：流场不可达（被墙围死/未生成）时保持原来的直线走向目标
-        Direction direction = new Direction(target.getX() - getX(), target.getY() - getY());
-        setVelocity(direction.getX(), direction.getY());
-        setCurSpeed(getSpeed());
+        //个体目标：走 A*，到目标位置
+        Vector2 targetPos = target.getCenterPos();
+        this.navigateTo(targetPos.x, targetPos.y, delta);
     }
 
     /**
-     * 走向指定的世界坐标（A* 寻路，如走向指定方块）
+     * 去往一个特定目标点（A* 独立寻路，如随机游走点、逃跑点、指定方块）
      * <p>
      * 每个实体自己的一条路径，路径缓存复用；目标移动或墙体变更后自动重算。
-     * 与 {@link #walkToTarget} 的区别：walkToTarget 走共享流场（适合大量实体追同一目标），
-     * moveToPosition 走独立 A* 路径（适合单个实体去往任意位置）
+     * 与 {@link #chaseTarget} 的分工：追同一个目标（玩家）走共享流场，
+     * 去任意点走本方法
      * @param targetX 目标世界坐标
      * @param targetY 目标世界坐标
+     * @param delta 本帧真实耗时（秒），冷却计时按它递减
      */
-    public void moveToPosition (float targetX, float targetY) {
+    public void navigateTo (float targetX, float targetY, float delta) {
         //到达目标（距离足够近）
         if (Math.abs(getX() - targetX) < 0.3f && Math.abs(getY() - targetY) < 0.3f) {
             this.setVelocity(0, 0);
@@ -278,7 +291,7 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
 
         //寻路失败冷却：A* 失败（不可达/预算耗尽）后短暂等待再重试，避免每帧浪费预算
         if (this.pathRetryTimer > 0) {
-            this.pathRetryTimer -= 0.05f;   //固定步长近似帧间隔
+            this.pathRetryTimer -= delta;   //按真实帧间隔递减，冷却时长与帧率无关
             this.followPath();              //冷却期间继续走旧路径（若有），无路径则回退直线
             if (this.currentPathWay == null) {
                 Direction direction = new Direction(targetX - getX(), targetY - getY());
@@ -310,6 +323,22 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
         Direction direction = new Direction(targetX - getX(), targetY - getY());
         setVelocity(direction.getX(), direction.getY());
         setCurSpeed(getSpeed());
+    }
+
+    /**
+     * 放弃当前 A* 路径（到达、换状态、改走流场时调用）
+     */
+    public void stopNavigation () {
+        this.currentPathWay = null;
+        this.pathIndex = 0;
+        this.pathRetryTimer = 0;
+    }
+
+    /**
+     * 当前是否正在跟随一条 A* 路径
+     */
+    public boolean isNavigating () {
+        return this.currentPathWay != null;
     }
 
     /**
@@ -375,8 +404,9 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
      * @param target  目标实体
      * @param minDist 与目标保持的最小距离
      * @param maxDist 与目标保持的最大距离
+     * @param delta   本帧真实耗时（秒），走 A* 时作为重试冷却的递减量
      */
-    public void keepDistance (Entity<?> target, float minDist, float maxDist) {
+    public void keepDistance (Entity<?> target, float minDist, float maxDist, float delta) {
         //无目标或目标死亡时不做任何移动
         if (target == null || (target instanceof LivingEntity<?> livingEntity && livingEntity.isDeath())) {
             this.setVelocity(0, 0);
@@ -389,7 +419,7 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
             this.fleeFrom(target);
         } else if (distance > maxDist) {
             //太远，靠近
-            this.walkToTarget(target);
+            this.chaseTarget(target, delta);
         } else {
             //距离合适，原地不动
             this.setVelocity(0, 0);

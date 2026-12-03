@@ -14,12 +14,24 @@ import ttk.muxiuesd.world.entity.state.abs.StateEnemy;
  * 敌人随机游走状态（通用）
  * */
 public class EnemyRandomWalkState<T extends Enemy<?>> extends StateEnemy<T> {
-    private Vector2 walkDistance;
+    private final Vector2 walkTarget = new Vector2();
+    private boolean pathStarted;
 
     @Override
     public void start (World world, T entity) {
-        setTimer(Pools.TASK_TIMER.obtain().setMaxSpan(2f));
+        this.pathStarted = false;
         this.randomWalkPath(world, entity);
+        //计时长短跟着目标距离走：走得到就按距离给时间，被墙堵住也有个上限
+        float distance = entity.getCenterPos().dst(this.walkTarget);
+        setTimer(Pools.TASK_TIMER.obtain().setMaxSpan(distance / Math.max(0.1f, entity.getSpeed()) + 1f));
+    }
+
+    @Override
+    public void tick (World world, T entity, float delta) {
+        //决策：游走途中发现目标就立刻进入攻击状态
+        if (entity.checkTarget()) {
+            entity.setState(Enemy.STATE_ATTACK_TARGET);
+        }
     }
 
     @Override
@@ -27,46 +39,42 @@ public class EnemyRandomWalkState<T extends Enemy<?>> extends StateEnemy<T> {
         updateAndCheckTimer(delta,
             () -> {
                 //随机游走结束
-                if (entity.checkTarget()) entity.setState(Enemy.STATE_ATTACK_TARGET);
-                else entity.setState(Enemy.STATE_REST);
+                entity.stopNavigation();
+                entity.setState(Enemy.STATE_REST);
             },
             () -> {
-                //还在游走状态;
-                //设置速度（位移由 GroundEntityCollisionSystem 统一处理）
-                //速度用基准速度（意图），实际速度由摩擦系统统一缩放
-                //walkDistance 是位移矢量，需归一化成方向再乘速度，避免速度被放大 1.5~2.5 倍
-                Vector2 direction = new Vector2(this.walkDistance).nor();
-                entity.setVelocity(
-                    direction.x * entity.getSpeed(),
-                    direction.y * entity.getSpeed()
-                );
+                //还在游走：交给 A* 走到目标点（内部有目标容差与重试冷却，不会每帧都重算）
+                entity.navigateTo(this.walkTarget.x, this.walkTarget.y, delta);
+                if (entity.isNavigating()) {
+                    this.pathStarted = true;
+                } else if (this.pathStarted) {
+                    //路径走完，到达目标点
+                    entity.setState(Enemy.STATE_REST);
+                }
             }
         );
     }
 
     /**
-     * 生成简单的随机游走路线（避开水面）
+     * 在 3~8 格范围内随机挑一个目标点（避开水面）
      * */
     public void randomWalkPath (World world, T entity) {
         ChunkSystem cs = world.getSystem(ChunkSystem.class);
         Vector2 position = entity.getCenterPos();
-        float dx = 0;
-        float dy = 0;
 
-        //随机生成路径
+        //随机挑目标点；落点是水面就重试
         for (int count = 0; count < Enemy.MAX_RANDOM_COUNT; count++) {
             double radian = Util.randomRadian();
-            float distance = MathUtils.random(1.5f, 2.5f);
-            float x = distance * MathUtils.cos((float) radian);
-            float y = distance * MathUtils.sin((float) radian);
-            //遇到不是水的方块直接确认路径
-            if (cs.getBlock(position.x + x, position.y + y) != Blocks.WATER) {
-                dx = x;
-                dy = y;
-                break;
+            float distance = MathUtils.random(3f, 8f);
+            float targetX = position.x + distance * MathUtils.cos((float) radian);
+            float targetY = position.y + distance * MathUtils.sin((float) radian);
+            if (cs.getBlock(targetX, targetY) != Blocks.WATER) {
+                this.walkTarget.set(targetX, targetY);
+                return;
             }
         }
 
-        this.walkDistance = new Vector2().set(dx, dy);
+        //一个能站的落点都没挑到：原地不动，由计时器到点结束
+        this.walkTarget.set(position);
     }
 }

@@ -28,8 +28,6 @@ public class TimeSystem extends WorldSystem implements Tickable {
     public static final float REAL_SECOND_TO_GAME_MINUTE = 10f; // 游戏时间参数（1秒现实=10分钟游戏时间）
 
     private float gameTime = 0f;    //游戏内的时间
-    /// 最近一次逻辑帧的步长（秒）：这一步代表的真实时间，单步上限为 FixedTickClock#MAX_TICK_DELTA
-    private float lastTickSpan = FixedTickClock.DEFAULT_TICK_SPAN;
 
     private final Array<Tickable> tickUpdates;
     private final Array<Tickable> _delayAdd;
@@ -80,8 +78,6 @@ public class TimeSystem extends WorldSystem implements Tickable {
      * */
     @Override
     public void tick (World world, float delta) {
-        //记录下来：需要与逻辑帧对齐的计时器（比如状态效果的结算间隔）会来取
-        this.lastTickSpan = delta;
         //更新所有的tick
         this.tickUpdates.forEach(t -> t.tick(world, delta));
     }
@@ -114,13 +110,6 @@ public class TimeSystem extends WorldSystem implements Tickable {
      * */
     public float getGameTime () {
         return this.gameTime;
-    }
-
-    /**
-     * 最近一次 tick 的真实间隔（秒）
-     * */
-    public float getLastTickSpan () {
-        return this.lastTickSpan;
     }
 
     public boolean isDay () {

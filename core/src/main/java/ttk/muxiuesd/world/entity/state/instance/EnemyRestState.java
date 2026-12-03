@@ -19,21 +19,24 @@ public class EnemyRestState<T extends Enemy<?>> extends StateEnemy<T> {
     }
 
     @Override
-    public void handle (World world, T entity, float delta) {
-        //检查一下是否有目标
+    public void tick (World world, T entity, float delta) {
+        //决策：休息时发现目标就进入攻击状态
         if (entity.checkTarget()) {
             entity.setState(Enemy.STATE_ATTACK_TARGET);
-        } else {
-            //没有目标就更新计时器
-            updateAndCheckTimer(delta,
-                () -> {
-                    //计时器计时完毕
-                    entity.setState(Enemy.STATE_RANDOM_WALK);
-                },
-                () -> {
-                    //计时器还没好
-                }
-            );
         }
+    }
+
+    @Override
+    public void handle (World world, T entity, float delta) {
+        //没有目标就更新计时器
+        updateAndCheckTimer(delta,
+            () -> {
+                //计时器计时完毕
+                entity.setState(Enemy.STATE_RANDOM_WALK);
+            },
+            () -> {
+                //计时器还没好
+            }
+        );
     }
 }

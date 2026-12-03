@@ -15,15 +15,20 @@ public class SlimeAttackTargetState extends StateEnemy<Slime> {
     }
 
     @Override
-    public void handle (World world, Slime entity, float delta) {
-        //有目标
-        if (entity.checkTarget()) {
-            entity.walkToTarget(entity.getCurTarget());
-            entity.remoteAttack(delta);
-        }else {
-            //没目标就休息一下或者随机游走
+    public void tick (World world, Slime entity, float delta) {
+        //决策：目标没了就休息一下或者随机游走
+        if (!entity.checkTarget()) {
             if (MathUtils.random(0, 1f) <= 0.7f) entity.setState(Slime.STATE_REST);
             else entity.setState(Slime.STATE_RANDOM_WALK);
+        }
+    }
+
+    @Override
+    public void handle (World world, Slime entity, float delta) {
+        //目标由 tick 维护，这里只负责走位和攻击
+        if (entity.hasTarget()) {
+            entity.chaseTarget(entity.getCurTarget(), delta);
+            entity.remoteAttack(delta);
         }
     }
 }

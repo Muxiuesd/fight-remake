@@ -59,14 +59,6 @@ public class EntityFishingHook extends Entity<EntityFishingHook> {
         this.isReturning = false;
     }
 
-    /**
-     * 鱼钩是受控运动体：抛射/回收时每帧由自身逻辑写入速度意图
-     */
-    @Override
-    public boolean hasIntent () {
-        return true;
-    }
-
     @Override
     public void update (float delta) {
         if (this.moveTimer != null && !this.moveTimer.isReady()) {
