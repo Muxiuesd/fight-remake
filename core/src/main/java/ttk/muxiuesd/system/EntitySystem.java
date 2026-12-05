@@ -592,7 +592,7 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
     }
 
     @Override
-    public void batchRender (Batch batch) {
+    public void batchRender(Batch batch) {
     }
 
     @Override
@@ -608,22 +608,24 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
                 if (hitbox instanceof RectHitbox rectHitbox){
                     //画碰撞箱方框
                     Rectangle box = rectHitbox.getRectangle();
-                    float curSpeed = entity.getCurSpeed();
-                    if (curSpeed == 0f) batch.setColor(Entity.DEBUG_BOX_STATIC);
-                    else if (Math.abs(curSpeed) <= 8f) batch.setColor(Entity.DEBUG_BOX_MOVING_SLOW);
-                    else if (Math.abs(curSpeed) > 8f) batch.setColor(Entity.DEBUG_BOX_MOVING_FAST);
+                    float curSpeed = Math.abs(entity.getCurSpeed());
+                    if (curSpeed == 0f) {
+                        batch.setColor(Entity.DEBUG_BOX_STATIC);
+                    } else if (curSpeed <= 8f) {
+                        batch.setColor(Entity.DEBUG_BOX_MOVING_SLOW);
+                    } else if (curSpeed > 8f) {
+                        batch.setColor(Entity.DEBUG_BOX_MOVING_FAST);
+                    }
                     batch.rect(box.x, box.y, box.width, box.height);
                     batch.setColor(Color.WHITE);
                 }
-
+                //画速度方向线
                 Vector2 entityCenter = entity.getCenterPos();
                 if (entity instanceof LivingEntity livingEntity) {
                     batch.line(entityCenter, new Vector2(entityCenter).add(livingEntity.getDirection().toVector2()));
                 }else {
                     batch.line(entityCenter, new Vector2(entityCenter).add(entity.getVelocity().scl(1)));
                 }
-
-                batch.setColor(Color.WHITE);
             }
         }
     }
