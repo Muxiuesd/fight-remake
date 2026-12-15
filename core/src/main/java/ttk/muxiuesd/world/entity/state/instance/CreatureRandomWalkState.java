@@ -20,7 +20,7 @@ public class CreatureRandomWalkState<T extends CreatureEntity<?>> extends StateC
     }
 
     @Override
-    public void handle (World world, T entity, float delta) {
+    public void tick (World world, T entity, float delta) {
         TaskTimer timer = this.getTimer();
         if (timer != null) {
             timer.update(delta);
@@ -30,14 +30,19 @@ public class CreatureRandomWalkState<T extends CreatureEntity<?>> extends StateC
             } else {
                 //还在游走状态，沿随机路线移动（位移由 GroundEntityCollisionSystem 统一处理）
                 Vector2 walkDistance = entity.getWalkDistance();
-                float speed = entity.getSpeed();
                 if (walkDistance != null) {
-                    //walkDistance 是位移矢量，需归一化成方向再乘速度
+                    //walkDistance 是位移矢量，需归一化成方向再乘加速度
                     Vector2 direction = new Vector2(walkDistance).nor();
-                    entity.setVelocity(direction.x * speed, direction.y * speed);
+                    float aMax = entity.getMoveAcceleration();
+                    entity.addAcceleration(direction.x * aMax, direction.y * aMax);
                 }
             }
         }
+    }
+
+    @Override
+    public void handle (World world, T entity, float delta) {
+        //游走计时与加速度由 tick 维护
     }
 
     @Override

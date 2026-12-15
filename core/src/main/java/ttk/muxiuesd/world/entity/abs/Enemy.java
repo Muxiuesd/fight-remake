@@ -54,6 +54,7 @@ public abstract class Enemy<E extends Enemy<E>> extends PathFindingEntity<E> {
         this.attackTimer = Pools.TASK_TIMER.obtain().setMaxSpan(attackSpan);
 
         setSpeed(speed);
+        setMoveAcceleration(30f);
         setSize(LivingEntity.DEFAULT_SIZE);
     }
 

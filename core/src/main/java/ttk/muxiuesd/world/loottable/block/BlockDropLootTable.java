@@ -1,5 +1,6 @@
 package ttk.muxiuesd.world.loottable.block;
 
+import com.badlogic.gdx.math.Vector2;
 import game.muxiuesd.bedrockcore.math.Vec2;
 import ttk.muxiuesd.Fight;
 import ttk.muxiuesd.interfaces.world.block.BlockLootTable;
@@ -68,11 +69,7 @@ public class BlockDropLootTable implements BlockLootTable<BlockDropLootTable.Con
             ItemEntity itemEntity = ItemEntityGetter.getPickUpable(es, pos, drop);
             double radian = Util.randomRadian();
             float speed = Fight.getBlockDropItemEntityRandomSpeed();
-            itemEntity.setVelocity(
-                (float) Math.cos(radian),
-                (float) Math.sin(radian)
-            );
-            itemEntity.setCurSpeed(speed);
+            itemEntity.setVelocity(new Vector2((float) Math.cos(radian), (float) Math.sin(radian)), speed);
         }
     }
 

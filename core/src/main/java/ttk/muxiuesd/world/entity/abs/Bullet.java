@@ -17,8 +17,6 @@ import ttk.muxiuesd.world.entity.EntityType;
  * 子弹
  */
 public abstract class Bullet<T extends Bullet<T>> extends Entity<T> {
-    //空气阻力：每秒速度衰减到的比例（帧率无关，通过 delta 指数计算）
-    private static final float AIR_DRAG_PER_SECOND = 0.98f;
 
     /**
      * 子弹的现代化编解码器
@@ -160,9 +158,11 @@ public abstract class Bullet<T extends Bullet<T>> extends Entity<T> {
      * @param direction 速度方向
      * @param speed 速度大小
      * */
-    public void setVelocity (Direction direction, float speed) {
-        setVelocity(direction.getX() * speed, direction.getY() * speed);
+    @Override
+    public T setVelocity (Direction direction, float speed) {
+        super.setVelocity(direction, speed);
         this.setDegrees();
+        return (T) this;
     }
 
     /**

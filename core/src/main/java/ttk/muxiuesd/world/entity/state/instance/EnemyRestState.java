@@ -12,8 +12,6 @@ import ttk.muxiuesd.world.entity.state.abs.StateEnemy;
 public class EnemyRestState<T extends Enemy<?>> extends StateEnemy<T> {
     @Override
     public void start (World world, T entity) {
-        //休息时清除速度，防止残留速度导致静止实体无限滑行
-        entity.setVelocity(0, 0);
         //休息计时器
         setTimer(Pools.TASK_TIMER.obtain().setMaxSpan(MathUtils.random(1.8f, 3f)));
     }
@@ -23,12 +21,9 @@ public class EnemyRestState<T extends Enemy<?>> extends StateEnemy<T> {
         //决策：休息时发现目标就进入攻击状态
         if (entity.checkTarget()) {
             entity.setState(Enemy.STATE_ATTACK_TARGET);
+            return;
         }
-    }
-
-    @Override
-    public void handle (World world, T entity, float delta) {
-        //没有目标就更新计时器
+        //没有目标就更新计时器（每逻辑帧推进一次）
         updateAndCheckTimer(delta,
             () -> {
                 //计时器计时完毕
@@ -38,5 +33,10 @@ public class EnemyRestState<T extends Enemy<?>> extends StateEnemy<T> {
                 //计时器还没好
             }
         );
+    }
+
+    @Override
+    public void handle (World world, T entity, float delta) {
+        //计时器由 tick 维护
     }
 }

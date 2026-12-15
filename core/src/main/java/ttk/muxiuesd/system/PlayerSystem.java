@@ -15,6 +15,7 @@ import ttk.muxiuesd.data.PlayerDataOutput;
 import ttk.muxiuesd.event.EventBus;
 import ttk.muxiuesd.event.EventTypes;
 import ttk.muxiuesd.event.poster.EventPosterPlayerDeath;
+import ttk.muxiuesd.interfaces.Tickable;
 import ttk.muxiuesd.key.KeyBindings;
 import ttk.muxiuesd.registrant.Gets;
 import ttk.muxiuesd.registrant.Registries;
@@ -39,11 +40,8 @@ import ttk.muxiuesd.world.item.ItemStack;
  * <p>
  * 游戏的玩家实体必须由此系统管理，由此系统提供玩家实体才是合法的
  * */
-public class PlayerSystem extends WorldSystem {
+public class PlayerSystem extends WorldSystem implements Tickable {
     public static final String PLAYER_DATA_FILE_NAME = "player_data.json";
-
-    /// 玩家启动加速半衰期（秒）：从静止起步向目标速度逼近一半所需的时间
-    private static final float ACCEL_HALF_LIFE = 0.08f;
 
     /// 脚步粒子同一时间最多存在的数量
     private static final int MAX_FOOTSTEP_PARTICLES = 16;
@@ -59,6 +57,8 @@ public class PlayerSystem extends WorldSystem {
     private boolean playerLoaded;   //本世界是否读取了已游玩的玩家存档（true=进入时回到上次退出位置）
 
     private Timer<?> bubbleEmitTimer;  //气泡粒子发射计时器
+    /// 每帧采样的移动方向（已归一化，零向量表示无输入）：加速度在 tick 里按逻辑帧写入
+    //private float moveInputX, moveInputY;
 
     public PlayerSystem(World world) {
         super(world);
@@ -88,6 +88,10 @@ public class PlayerSystem extends WorldSystem {
         this.playerLastPosition = this.getPlayer().getPosition();
 
         GUISystem.getInstance().setCurScreen(PLAYER_HUD_SCREEN);
+
+        //逻辑帧写入移动加速度：初始化顺序早于 EntitySystem，tick 注册也早于它，
+        //保证本 tick 的移动意图在 EntitySystem 结算速度之前写入
+        this.getManager().getSystem(TimeSystem.class).add(this);
 
         Log.print(TAG(), "PlayerSystem初始化完成！");
     }
@@ -151,21 +155,67 @@ public class PlayerSystem extends WorldSystem {
     }
 
     /**
+     * 逻辑帧：把本帧采样的移动方向写成加速度（每 tick 只写一次，由 EntitySystem 统一结算）
+     * */
+    @Override
+    public void tick (World world, float delta) {
+        Player curPlayer = this.getPlayer();
+        if (curPlayer == null || curPlayer.isDeath()) return;
+
+        float moveInputX = 0f;
+        float moveInputY = 0f;
+        //当前必须是 HUD 屏幕才处理玩家输入（背包/菜单打开时不处理）
+        boolean isHUD = GUISystem.getInstance().getCurScreen() == PLAYER_HUD_SCREEN;
+        if (isHUD) {
+            //击退中不受输入控制（速度由击退物理接管，输入会覆盖击退速度）
+            if (curPlayer.isKnockback()) return;
+
+            //移动方向（放在 HUD 守卫内：打开GUI时不能移动）
+            int inputX = 0;
+            int inputY = 0;
+            if (KeyBindings.PlayerWalkUp.wasPressed()) {
+                inputY += 1;
+            }
+            if (KeyBindings.PlayerWalkDown.wasPressed()) {
+                inputY -= 1;
+            }
+            if (KeyBindings.PlayerWalkLeft.wasPressed()) {
+                inputX -= 1;
+            }
+            if (KeyBindings.PlayerWalkRight.wasPressed()) {
+                inputX += 1;
+            }
+
+            if (inputX != 0 || inputY != 0) {
+                // 计算方向向量的长度
+                float length = (float) Math.sqrt(inputX * inputX + inputY * inputY);
+                // 归一化并采样方向：真正写加速度在 tick 里（每逻辑帧只写一次）
+                moveInputX = inputX / length;
+                moveInputY = inputY / length;
+            }
+            if (moveInputX == 0f && moveInputY == 0f) return;
+
+            float aMax = curPlayer.getMoveAcceleration();
+            curPlayer.addAcceleration(moveInputX * aMax, moveInputY * aMax);
+        }
+    }
+
+    /**
      * 玩家行走脚下粒子
      * <p>
      * 玩家移动（且脚下有方块）时，周期性向行走方向的反方向发出脚下碎片粒子。
      * 脚步间隔与每次粒子数量随移动速度变化：移速越快间隔越短、粒子越多
      * */
     private void emitFootstepParticle (Player player, ChunkSystem cs) {
-        //只要玩家在移动（速度>0）就产生脚步粒子
+        //只要玩家在移动就产生脚步粒子
         float curSpeed = player.getCurSpeed();
-        if (curSpeed <= 0f) return;
+        if (curSpeed <= EntitySystem.MIN_SPEED) return;
 
         //是否踩在方块上：按中心点取样（取样点约定见 Entity.getCenterPos()）
         Vector2 playerCenter = player.getCenterPos();
         Block standingBlock = cs.getBlock(playerCenter.x, playerCenter.y);
         //空气方块与水方块不可产生脚步粒子
-        if (standingBlock == null || standingBlock == Blocks.ARI || standingBlock instanceof BlockWater) return;
+        if (standingBlock == null || standingBlock == Blocks.ARI || standingBlock == Blocks.WATER) return;
         //发射点在脚底：实体坐标是碰撞箱中心，脚底 = 中心 - 半高（碎片从脚下扬起，而不是从身体中心）
         Vector2 footPos = new Vector2(player.getX(), player.getY() - player.getHeight() / 2f);
 
@@ -229,61 +279,6 @@ public class PlayerSystem extends WorldSystem {
             if (KeyBindings.PlayerShortcutKey_7.wasJustPressed()) curPlayer.setHandIndex(6);
             if (KeyBindings.PlayerShortcutKey_8.wasJustPressed()) curPlayer.setHandIndex(7);
             if (KeyBindings.PlayerShortcutKey_9.wasJustPressed()) curPlayer.setHandIndex(8);
-
-            //击退中不受输入控制（速度由击退物理接管，输入会覆盖击退速度）
-            if (curPlayer.isKnockback()) return;
-
-            //移动方向（放在 HUD 守卫内：打开GUI时不能移动）
-            int inputX = 0;
-            int inputY = 0;
-            if (KeyBindings.PlayerWalkUp.wasPressed()) {
-                inputY += 1;
-            }
-            if (KeyBindings.PlayerWalkDown.wasPressed()) {
-                inputY -= 1;
-            }
-            if (KeyBindings.PlayerWalkLeft.wasPressed()) {
-                inputX -= 1;
-            }
-            if (KeyBindings.PlayerWalkRight.wasPressed()) {
-                inputX += 1;
-            }
-
-            if (inputX != 0 || inputY != 0) {
-                // 计算方向向量的长度
-                float length = (float) Math.sqrt(inputX * inputX + inputY * inputY);
-                // 归一化并乘以当前速度
-                float playerSpeed = curPlayer.getSpeed();
-                float velX = (inputX / length) * playerSpeed;
-                float velY = (inputY / length) * playerSpeed;
-                //启动加速：从当前速度向目标速度平滑逼近（半衰期 ACCEL_HALF_LIFE），
-                //换向时自然先减速再转向；松键立即停（保持即时响应）
-                float k = 1f - (float) Math.pow(0.5f, delta / ACCEL_HALF_LIFE);
-                //只对仍按着的轴做加速，松开的方向立即归零（否则 lerp 指数衰减会残留速度，
-                //导致只松开一个方向键时玩家仍沿该方向滑行）
-                float curVelX = curPlayer.getVelX();
-                float curVelY = curPlayer.getVelY();
-                if (inputX != 0) {
-                    curVelX = curVelX + (velX - curVelX) * k;
-                } else {
-                    curVelX = 0;
-                }
-                if (inputY != 0) {
-                    curVelY = curVelY + (velY - curVelY) * k;
-                } else {
-                    curVelY = 0;
-                }
-                //这里要设置一遍速度不然后续的应用摩擦计算速度出问题
-                curPlayer
-                    .setVelocity(curVelX, curVelY)
-                    .setCurSpeed(playerSpeed);
-            }
-            if (inputX == 0 && inputY == 0) {
-                curPlayer.setVelocity(0, 0);
-            }
-        } else {
-            //GUI 打开时玩家不能移动，停止速度（否则残留速度会继续滑行）
-            curPlayer.setVelocity(0, 0);
         }
     }
 
@@ -422,7 +417,7 @@ public class PlayerSystem extends WorldSystem {
             ItemEntity itemEntity = (ItemEntity) Gets.ENTITY(Entities.ITEM_ENTITY, this.getPlayer().getEntitySystem());
             itemEntity.setItemStack(itemStack);
             Direction direction = this.player.getDirection();
-            itemEntity.setVelocity(direction.toVector2().scl(MathUtils.random(0.7f, 1.2f)));
+            itemEntity.setVelocity(direction, MathUtils.random(0.7f, 1.2f));
             itemEntity.setSpeed(3f);
             itemEntity.setPosition(this.player.getCenterPos());
         });

@@ -6,6 +6,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Array;
+import game.muxiuesd.bedrockcore.math.Vec2;
 import game.muxiuesd.bedrockcore.util.Log;
 import game.muxiuesd.bedrockcore.util.UnifiedFileUtil;
 import ttk.muxiuesd.Fight;
@@ -25,7 +26,6 @@ import ttk.muxiuesd.registry.WorldInfoTypes;
 import ttk.muxiuesd.render.RenderLayer;
 import ttk.muxiuesd.system.abs.WorldSystem;
 import ttk.muxiuesd.util.ChunkPosition;
-import ttk.muxiuesd.util.Direction;
 import ttk.muxiuesd.util.Util;
 import ttk.muxiuesd.world.World;
 import ttk.muxiuesd.world.block.abs.Block;
@@ -34,7 +34,10 @@ import ttk.muxiuesd.world.entity.EntityLoadTask;
 import ttk.muxiuesd.world.entity.EntityType;
 import ttk.muxiuesd.world.entity.EntityUnloadTask;
 import ttk.muxiuesd.world.entity.ItemEntity;
-import ttk.muxiuesd.world.entity.abs.*;
+import ttk.muxiuesd.world.entity.abs.Bullet;
+import ttk.muxiuesd.world.entity.abs.Enemy;
+import ttk.muxiuesd.world.entity.abs.Entity;
+import ttk.muxiuesd.world.entity.abs.LivingEntity;
 import ttk.muxiuesd.world.entity.player.Player;
 import ttk.muxiuesd.world.hitbox.Hitbox;
 import ttk.muxiuesd.world.hitbox.RectHitbox;
@@ -48,7 +51,7 @@ import java.util.concurrent.*;
  * 实体的管理系统，负责实体的储存以及更新，但不负责渲染
  * */
 public class EntitySystem extends WorldSystem implements IWorldGroundEntityRender, Tickable {
-    public static final float MIN_SPEED = 0.0000001f;
+    public static final float MIN_SPEED = 0.001f;
     private boolean renderHitbox = false;
 
     private final Array<Entity<?>> _delayAdd = new Array<>();
@@ -204,14 +207,6 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
 
         this.updateEntities(delta);
 
-        //运动速度结算：必须在本帧所有"意图写入"之后、位移与碰撞之前。
-        //玩家输入在 PlayerSystem.update 里写速度（比本系统早），AI 在本方法的 updateEntities 里写，
-        //而位移在 GroundEntityCollisionSystem.update 里（比本系统晚）——放在 tick 里结算会晚一帧：
-        //位移已经用满速跑完，下一帧意图又把速度写回满速，摩擦等于没生效。
-        for (Entity<?> entity : this.updatableEntity) {
-            this.calculateEntityCurSpeed(entity, this.chunkSystem, delta);
-        }
-
         //实体集合的维护每帧做一次：放在 tick 里的话一帧补跑多步就会重复跑，徒增开销
         this.calculateNeedActiveEntity();
         this.calculateInactionEntity();
@@ -221,8 +216,16 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
 
     @Override
     public void tick (World world, float delta) {
-        //每一个可更新实体的tick更新（AI 决策）
+        //每一个可更新实体的tick更新（AI 决策与移动意图写入）
         this.updatableEntity.forEach(entity -> entity.tick(world, delta));
+
+        //运动速度结算：必须在本 tick 所有"意图写入"之后。
+        //玩家输入（PlayerSystem.tick，注册在本系统之前）、AI 决策（上面的 entity.tick）
+        //与推挤（GroundEntityCollisionSystem.tick，注册在本系统之后，写入的加速度留到下一 tick）
+        //都只每 tick 写一次加速度；位移与碰撞仍在各系统 update 里按帧执行。
+        for (Entity<?> entity : this.updatableEntity) {
+            this.settleEntitySpeed(entity, delta);
+        }
     }
 
     /**
@@ -279,12 +282,11 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
                     //部分捡起时刷新存在时间
                     itemEntity.setLivingTime(0);
                 }
-                //捡起失败则什么也没发生（速度与基准速度都清零，防止残留速度）
+                //捡起失败则什么也没发生（速度清零，防止残留速度）
                 itemEntity
                     .setBeingAttracted(false)
                     .setOnGround(true)
-                    .setVelocity(0, 0)
-                    .setCurSpeed(0);
+                    .setVelocity(0, 0);
             }
 
             float distance = Util.getDistance(itemEntity, player);
@@ -292,96 +294,107 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
             boolean inRange = distance <= Fight.PLAYER_PICKUP_RANGE.getValue()
                 && !player.getBackpack().isFull(itemEntity.getItemStack());
             if (inRange) {
-                //在捡起范围内，并且对于这个物品来说背包还没满，让物品实体朝向玩家运动
-                Direction direction = new Direction(itemEntity.getCenterPos(), player.getCenterPos());
-                //吸引速度随距离衰减：远处快、近处慢（避免物品在玩家周围环绕抖动）
-                float speed = Math.min(12f, distance * 4f);
+                //在捡起范围内，并且对于这个物品来说背包还没满，标记吸引状态；
+                //吸附移动的加速度由 ItemEntity.tick 每 tick 写入
                 itemEntity
                     .setBeingAttracted(true)
-                    .setOnGround(false)
-                    .setVelocity(direction.getX(), direction.getY())
-                    .setCurSpeed(speed);
+                    .setOnGround(false);
             } else if (itemEntity.isBeingAttracted()) {
                 //离开了吸引范围：停止朝向玩家移动（不再保留残留速度）
                 itemEntity
                     .setBeingAttracted(false)
                     .setOnGround(true)
-                    .setVelocity(0, 0)
-                    .setCurSpeed(0);
+                    .setVelocity(0, 0);
             }
         }
 
-        //this.calculateEntityCurSpeed(itemEntity, getManager().getSystem(ChunkSystem.class), delta);
     }
 
     /// 无意图实体摩擦衰减的参考帧率：等效"该帧率下运行帧级衰减"的表现（数值与运行帧率无关，delta 自动补偿）
     private static final float REFERENCE_FPS = 60f;
 
+    /// 减速换算参考步长（秒）
+    private static final float DECELERATION_STEP = 1f / 20f;
+
     /**
-     * 对实体进行当前速度大小的计算（不改变方向）
+     * 所有可更新实体的统一速度结算
      * <p>
-     * 在 {@link #update(float)} 里、本帧所有意图写入之后调用（位移与碰撞在本系统之后）。
-     * <ul>
-     *     <li>意图驱动（活物且未击退）：驱动方每帧把速度重写一次，这里用固定因子 {@code (1-摩擦)} 削一次，
-     *     稳态速度 = 基准速度 × (1-摩擦)，与 TPS、帧率都无关</li>
-     *     <li>惯性驱动（击退、物品、鱼钩）：没人重写速度，按 {@code (1-摩擦)^(delta×参考帧率)} 衰减，
-     *     一秒累计 ×(1-摩擦)^60，跨帧率一致</li>
-     * </ul>
-     * 空气阻力（秒级）只作用于惯性实体：意图实体的速度每帧被重写，再叠一个秒级阻力会变成帧率相关。
-     * 击退中实体照常吃方块摩擦，所以击退距离随地面材质变化
+     * 驱动方（玩家输入 / AI 状态机 / 物品吸附 / 推挤）每逻辑帧通过 {@link Entity#addAcceleration}
+     * 写入加速度，或通过 {@link Entity#setVelocity} 施加一次性冲量；这里按逻辑帧步长结算：
+     * <ol>
+     *     <li>按轴驱动/衰减：某轴本 tick 有加速度时该轴按 {@code vel += accel × delta} 积分；
+     *     没有加速度的轴按实体的无驱动减速系数 d 指数衰减：{@code (1-d)^(delta/参考步长)}</li>
+     *     <li>地面摩擦：贴地（{@link Entity#isOnGround()}）时按实体中心处方块取样；无驱动的轴额外乘
+     *     {@code (1-摩擦)^(delta×参考帧率)}，所有实体做 {@code cap = speed × (1-摩擦)} 的限速</li>
+     *     <li>速度上限：仅主动移动（本 tick 有加速度写入）时按 {@code ENTITY_MOVE_SPEED} 封顶，
+     *     0 表示不限速；被动移动（击退、抛射、子弹等无加速度冲量）不封顶</li>
+     *     <li>空气阻力：所有实体统一乘 {@code (1-AIR_FRICTION)^delta}</li>
+     *     <li>速度小于 {@link #MIN_SPEED} 归零，写回速度并清零加速度</li>
+     * </ol>
      */
-    private void calculateEntityCurSpeed (Entity entity, ChunkSystem cs, float delta) {
-        //对于速度为0的实体不进行速度更新
-        if (entity.getSpeed() <= 0 && entity.getCurSpeed() <= 0) return;
+    private void settleEntitySpeed (Entity<?> entity, float delta) {
+        float velX = entity.getVelX();
+        float velY = entity.getVelY();
+        float accelX = entity.getAccelerationX();
+        float accelY = entity.getAccelerationY();
+        //按轴判定驱动：不能按整体矢量判断，否则只驱动一个轴时另一个轴的残留速度永远不衰减
+        //（例如右上撞右墙后松开上键：accelX≠0 会让 driven=true，Y 轴残留速度一直保留）
+        boolean drivenX = accelX != 0f;
+        boolean drivenY = accelY != 0f;
+        boolean driven = drivenX || drivenY;
 
-        //水生生物（如河豚）在水中完全不受摩擦影响：不应用方块摩擦力，也不受空气阻力
-        //（水中应无阻力地游动，避免被水的高摩擦属性（如 0.77）错误地当地面摩擦减速）
-        //击退中除外：被击退的水生生物也需要减速，否则会一直滑到击退结束
-        if (!entity.isKnockback() && entity instanceof PathFindingEntity pathEntity && pathEntity.canSwim()) {
-            return;
+        //有驱动的轴积分加速度，无驱动的轴按减速系数 d 指数衰减
+        if (drivenX) velX += accelX * delta;
+        if (drivenY) velY += accelY * delta;
+        float deceleration = entity.getMoveDeceleration();
+        if (deceleration > 0f) {
+            float scale = (float) Math.pow(1f - deceleration, delta / DECELERATION_STEP);
+            if (!drivenX) velX *= scale;
+            if (!drivenY) velY *= scale;
         }
 
-        //子弹实体不受方块摩擦力影响，只受空气阻力
-        if (entity instanceof Bullet bullet) {
-            float airDrag = (float) Math.pow(1f - Fight.AIR_FRICTION.getValue(), delta);
-            bullet.setVelX(bullet.getVelX() * airDrag);
-            bullet.setVelY(bullet.getVelY() * airDrag);
-            return;
-        }
-
-        //意图驱动：这一帧的速度是驱动方刚写进来的（玩家输入 / AI 追击），
-        //摩擦是"地形对这一帧行走速度的限制"，所以用固定因子；驱动方每帧都会重写，
-        //稳态速度 = 基准速度 × (1 - 摩擦)，与 TPS、帧率都无关
-        //惯性驱动：没有驱动方重写（击退、物品、鱼钩），按秒衰减，跨帧率表现一致
-        boolean intentDriven = entity instanceof LivingEntity living && !living.isKnockback();
-
-        float curSpeed = entity.getCurSpeed();
-
-        //如果实体在地面上
+        //地面摩擦：按中心点取样（取样点约定见 Entity.getCenterPos()）
+        float friction = 0f;
         if (entity.isOnGround()) {
-            //计算所在方块的摩擦对速度的影响：按中心点取样（取样点约定见 Entity.getCenterPos()）
-            Vector2 entityCenter = entity.getCenterPos();
-            Block block = cs.getBlock(entityCenter.x, entityCenter.y);
-            if (block != null) {
-                float scale = Math.max(0f, 1f - block.getProperty().getFriction());
-                curSpeed *= intentDriven ? scale : (float) Math.pow(scale, delta * REFERENCE_FPS);
+            Vector2 center = entity.getCenterPos();
+            Block block = this.chunkSystem.getBlock(center.x, center.y);
+            if (block != null) friction = block.getProperty().getFriction();
+        }
+
+        //无驱动的轴贴地时受方块摩擦衰减
+        if (friction > 0f) {
+            float frictionScale = (float) Math.pow(Math.max(0f, 1f - friction), delta * REFERENCE_FPS);
+            if (!drivenX) velX *= frictionScale;
+            if (!drivenY) velY *= frictionScale;
+        }
+
+        //速度上限：ENTITY_MOVE_SPEED 是主动移动（有加速度驱动）的最大速度，被动移动不封顶；
+        //0 表示不限速；贴地时再乘 (1 - 摩擦)
+        float cap = entity.getSpeed();
+        if (driven && cap > 0f) {
+            if (friction > 0f) {
+                cap *= Math.max(0f, 1f - friction);
+            }
+            float speed = Vec2.len(velX, velY);
+            if (speed > cap) {
+                float k = cap / speed;
+                velX *= k;
+                velY *= k;
             }
         }
 
-        //速度过小直接为0
-        if (curSpeed < MIN_SPEED) {
-            entity.setCurSpeed(0f);
-            return;
+        //空气阻力
+        float airDrag = (float) Math.pow(1f - Fight.AIR_FRICTION.getValue(), delta);
+        velX *= airDrag;
+        velY *= airDrag;
+
+        if (Vec2.len(velX, velY) < MIN_SPEED) {
+            velX = 0f;
+            velY = 0f;
         }
 
-        entity.setCurSpeed(curSpeed);
-
-        //空气阻力是秒级连续量：只作用于没有驱动方重写的惯性实体，
-        //否则它会和上面的固定因子叠成"每帧再乘一次"，变成帧率相关
-        if (!intentDriven) {
-            float airDrag = (float) Math.pow(1f - Fight.AIR_FRICTION.getValue(), delta);
-            entity.setVelocity(entity.getVelX() * airDrag, entity.getVelY() * airDrag);
-        }
+        entity.setVelocity(velX, velY);
+        entity.clearAcceleration();
 
         if (entity == getPlayer()) {
             Log.print(TAG(), "玩家当前速度：" + entity.getCurSpeed());
@@ -703,5 +716,3 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
         return 10000;
     }
 }
-
-

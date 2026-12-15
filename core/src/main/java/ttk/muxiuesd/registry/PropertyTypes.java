@@ -56,6 +56,10 @@ public final class PropertyTypes {
     public static final PropertyType<Float> ENTITY_HEALTH = register("entity_health", new DefaultFloatPropertyType());
     /// 移动速度
     public static final PropertyType<Float> ENTITY_MOVE_SPEED = register("entity_move_speed", new DefaultFloatPropertyType());
+    /// 移动加速度（驱动方按此加速）
+    public static final PropertyType<Float> ENTITY_MOVE_ACCELERATION = register("entity_move_acceleration", new DefaultFloatPropertyType());
+    /// 移动减速系数（无驱动时速度每 1/20 秒保留 (1 - d)；0 = 不衰减）
+    public static final PropertyType<Float> ENTITY_MOVE_DECELERATION = register("entity_move_deceleration", new DefaultFloatPropertyType());
     /// 近战攻击力
     public static final PropertyType<Float> ENTITY_ATTACK_DAMAGE = register("entity_attack_damage", new DefaultFloatPropertyType());
 

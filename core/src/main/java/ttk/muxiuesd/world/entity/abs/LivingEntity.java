@@ -12,9 +12,11 @@ import ttk.muxiuesd.registry.PropertyTypes;
 import ttk.muxiuesd.registry.Sounds;
 import ttk.muxiuesd.serialization.codecs.builders.EntityCodecBuilder;
 import ttk.muxiuesd.serialization.codecs.builders.LivingEntityCodecBuilder;
+import ttk.muxiuesd.system.ChunkSystem;
 import ttk.muxiuesd.system.EntitySystem;
 import ttk.muxiuesd.util.Direction;
 import ttk.muxiuesd.world.World;
+import ttk.muxiuesd.world.block.abs.Block;
 import ttk.muxiuesd.world.cat.CatInt;
 import ttk.muxiuesd.world.cat.CatsHolder;
 import ttk.muxiuesd.world.entity.Backpack;
@@ -134,10 +136,6 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
         this.effectPreSecondTimer.update(delta);
         this.effectPreSecondTimer.isReady();
 
-        //击退计时（放在状态机之前：击退结束时本帧立即恢复状态机）
-        //速度衰减不在这里做，交给 EntitySystem.calculateEntityCurSpeed 按方块摩擦统一处理
-        this.updateKnockbackTimer(delta);
-
         //处理当前状态（击退中暂停状态机，避免 AI 意图覆盖击退速度）
         if (!this.isKnockback() && this.getCurState() != null) {
             this.getCurState().handle(getEntitySystem().getWorld(), (T) this, delta);
@@ -159,6 +157,10 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     public void tick (World world, float delta) {
         super.tick(world, delta);
 
+        //击退计时（放在状态机之前：击退结束时本 tick 立即恢复状态机）
+        //速度衰减不在这里做，交给 EntitySystem.settleEntitySpeed 按无意图/摩擦规则统一处理
+        this.updateKnockbackTimer(delta);
+
         //状态效果按逻辑帧结算：tick 跑几次就结算几次，与帧率无关（毒、治疗都靠它）
         this.effects.forEach((statusEffect, data) -> statusEffect.applyEffectTick(this, data.getLevel()));
 
@@ -171,8 +173,8 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     /**
      * 推进击退计时器
      * <p>
-     * 击退的速度衰减不在这里做：击退中的实体在 EntitySystem.calculateEntityCurSpeed
-     * 里按"无意图"规则吃脚下方块摩擦，所以击退距离由地面材质决定。
+     * 击退的速度衰减不在这里做：击退中的实体在 EntitySystem.settleEntitySpeed
+     * 里按"无意图"规则衰减并吃脚下方块摩擦，所以击退距离由地面材质决定。
      * 这里只负责在时长走完、或者速度已经被摩擦削到静止时解除击退，
      * 把速度控制权还给状态机/玩家输入
      */
@@ -187,6 +189,14 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     }
 
     /**
+     * 活物默认无驱动减速系数：每 1/20 秒速度保留一半（旧存档无该属性时也回退到此值）
+     * */
+    @Override
+    protected float getDefaultMoveDeceleration () {
+        return 0.5f;
+    }
+
+    /**
      * 受到击退：方向从攻击者指向被攻击者，力度由冲击力决定
      * <p>
      * 只在这里设置一次速度（冲量），衰减交给摩擦系统；
@@ -195,7 +205,16 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     public T knockback (Entity<?> source, float force) {
         if (force <= 0f || this.isDeath()) return (T) this;
         Direction direction = new Direction(this.getX() - source.getX(), this.getY() - source.getY());
-        this.setVelocity(direction.getX() * force, direction.getY() * force);
+        float speed = force;
+        //击退距离取决于脚下方块摩擦：贴地时初速度先乘 (1 - 中心处方块摩擦)，
+        //之后与普通速度走同一套无驱动衰减与速度上限
+        if (this.isOnGround()) {
+            ChunkSystem cs = this.getEntitySystem().getWorld().getSystem(ChunkSystem.class);
+            Vector2 center = this.getCenterPos();
+            Block block = cs.getBlock(center.x, center.y);
+            if (block != null) speed *= Math.max(0f, 1f - block.getProperty().getFriction());
+        }
+        this.setVelocity(direction, speed);
         this.knockbackTimer.setCurSpan(0f);
         this.knockbackActive = true;
         return (T) this;
@@ -348,9 +367,7 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
                 itemEntity
                     //实体死亡掉落的物品堆叠可以被立即捡起
                     .setLivingTime(Fight.ITEM_ENTITY_PICKUP_SPAN.getValue())
-                    //先设置方向再设置速率（setCurSpeed 会缩放已有速度矢量，顺序反了会被 MIN_SPEED 分支清零）
-                    .setVelocity(velX, velY)
-                    .setCurSpeed(speed);
+                    .setVelocity(new Vector2(velX, velY), speed);
             }
         }
     }

@@ -173,5 +173,5 @@
 
 - **信息面板（InfoPanel，仿 MC F3）**：按 I 键开关（`KeyBindings.InfoPanelToggle`）；FPS 每秒结算平均帧率（自累计 `frameCount/elapsedTime`，**不用** `getFramesPerSecond()` 瞬时值）；内存信息实时刷新（`Runtime.getRuntime()`，每秒或每帧）。**面板只展示不参与交互 → `setEnabled(false)`**，避免干扰鼠标命中检测。面板用字体真实度量（`getLineHeight`）计算行高包裹文字。
 - **方块破坏/行走脚下粒子**：粒子贴图从方块贴图裁剪子区域（`setSummonRegion(region)` + **用完复位 null**，因发射器是共享单例）；粒子运动可组合 `ParticleMotionComp`（`PmcAirFriction`/`PmcSizeTrans`/`PmcRollRotate` 等）。
-- **水生生物移动**：`canSwim()` 的实体（如河豚）在 `EntitySystem.calculateEntityCurSpeed` 中**跳过方块摩擦与空气摩擦**（水中无阻力游动，不被水的高摩擦误减速）。
+- **地面摩擦开关**：实体是否受地面摩擦只由 `Entity.onGround` 控制（`EntitySystem.settleEntitySpeed` 与 `LivingEntity.knockback` 都只判断 `isOnGround()`），没有独立的免疫钩子；可游泳生物（如 `canSwim()` 的河豚）若需要避免被水的高摩擦减速，应在水中维护自己的 `onGround`（当前尚未设置，默认 `onGround = true` 会按水方块摩擦结算）。
 - **信息面板/其他 UI 细节**：`Text` 支持 `{index}` 占位符 + `set(index, value)` 注入；多语言文本在 `assets/lang/*.json` 以 `text.xxx` 键定义。

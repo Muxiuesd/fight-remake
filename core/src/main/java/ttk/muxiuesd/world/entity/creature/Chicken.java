@@ -25,5 +25,6 @@ public class Chicken extends CreatureEntity<Chicken> {
         //碰撞箱与尺寸同样大小
         fastAddBodyHitBox();
         setSpeed(3f);
+        setMoveAcceleration(20f);
     }
 }

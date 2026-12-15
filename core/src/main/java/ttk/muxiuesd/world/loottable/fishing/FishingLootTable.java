@@ -47,8 +47,7 @@ public class FishingLootTable implements LootTable<FishingLootTable.Conditions> 
 
             //钓上来的东西朝使用者飞过来
             ItemEntity itemEntity = ItemEntityGetter.getPickUpable(es, hookPos, itemStack)
-                .setVelocity(new Direction(hookPos, pullTarget).toVector2())
-                .setCurSpeed(conditions.getPullSpeed())
+                .setVelocity(new Direction(hookPos, pullTarget), conditions.getPullSpeed())
                 .setOnGround(false);
             itemEntity.setOnAirTimer(
                 Pools.TASK_TIMER.obtain()

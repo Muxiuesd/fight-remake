@@ -16,13 +16,11 @@ public class CreatureRestState<T extends CreatureEntity<?>> extends StateCreatur
 
     @Override
     public void start (World world, T entity) {
-        //休息时清除速度，防止残留速度导致静止实体漂移
-        entity.setVelocity(0, 0);
         setTimer(Pools.TASK_TIMER.obtain().setMaxSpan(MathUtils.random(1f, 3f)));
     }
 
     @Override
-    public void handle (World world, T entity, float delta) {
+    public void tick (World world, T entity, float delta) {
         TaskTimer timer = this.getTimer();
         if (timer != null) {
             timer.update(delta);
@@ -32,6 +30,11 @@ public class CreatureRestState<T extends CreatureEntity<?>> extends StateCreatur
                 entity.setState(CreatureEntity.STATE_RANDOM_WALK);
             }
         }
+    }
+
+    @Override
+    public void handle (World world, T entity, float delta) {
+        //休息计时由 tick 维护
     }
 
     @Override

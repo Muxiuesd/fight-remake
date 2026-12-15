@@ -33,6 +33,9 @@ public class EntityCodecBuilder {
             .field("y", Entity::getY, Entity::setY, Codec.FLOAT)
             .field("velX", Entity::getVelX, Entity::setVelX, Codec.FLOAT)
             .field("velY", Entity::getVelY, Entity::setVelY, Codec.FLOAT)
+            //加速度：可选字段，旧存档没有时保持默认值 0，不算解码错误
+            .optionalField("accelX", Entity::getAccelerationX, Entity::setAccelerationX, Codec.FLOAT)
+            .optionalField("accelY", Entity::getAccelerationY, Entity::setAccelerationY, Codec.FLOAT)
             //写原始速度，不能写 getSpeed：后者是当前值，带速度提升效果时存档会把加速值当成固定值，效果就永久了
             .field("speed", Entity::getBaseSpeed, Entity::setSpeed, Codec.FLOAT)
             .field("width", Entity::getWidth, Entity::setWidth, Codec.FLOAT)

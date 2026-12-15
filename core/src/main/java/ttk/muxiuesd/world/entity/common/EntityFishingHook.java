@@ -38,8 +38,8 @@ public class EntityFishingHook extends Entity<EntityFishingHook> {
 
     public EntityFishingHook(World world, EntityType<?> entityType) {
         super(world, entityType);
-        //抛射速度：throwMovement/returningMovement 用 setCurSpeed/getSpeed 按此缩放方向矢量
-        //（之前为 0 导致鱼钩抛射速度被 setCurSpeed(getSpeed()) 归零，鱼钩原地不动）
+        //抛射速度：throwMovement/returningMovement 用 setVelocity(方向, getSpeed()) 设置速度
+        //（之前为 0 导致鱼钩抛射速度被 getSpeed() 归零，鱼钩原地不动）
         setSpeed(THROW_SPEED);
         setSize(0.7f, 0.7f);
         fastAddBodyHitBox();
@@ -100,8 +100,7 @@ public class EntityFishingHook extends Entity<EntityFishingHook> {
      * 抛钩移动
      * */
     private void throwMovement (float delta) {
-        setVelocity(this.throwDirection.getX(), this.throwDirection.getY());
-        setCurSpeed(getSpeed());
+        setVelocity(this.throwDirection, getSpeed());
         positionChange(delta);
         //撞墙则停止抛钩（鱼钩不能穿墙）；cs 未设置时跳过墙体检测
         if (this.cs != null && this.cs.getWall(getX(), getY()) != null) {
@@ -114,7 +113,7 @@ public class EntityFishingHook extends Entity<EntityFishingHook> {
      * */
     private void returningMovement (float delta) {
         Direction dir = new Direction(getCenterPos(), this.getOwner().getCenterPos());
-        setVelocity(getSpeed() * dir.getX(), getSpeed() * dir.getY());
+        setVelocity(dir, getSpeed());
         positionChange(delta);
         //撞墙则停止回收（鱼钩卡在墙边，等玩家再次操作）；cs 未设置时跳过墙体检测
         if (this.cs != null && this.cs.getWall(getX(), getY()) != null) {

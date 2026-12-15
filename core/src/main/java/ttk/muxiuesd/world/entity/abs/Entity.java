@@ -23,6 +23,7 @@ import ttk.muxiuesd.render.RenderLayer;
 import ttk.muxiuesd.serialization.codecs.builders.EntityCodecBuilder;
 import ttk.muxiuesd.system.EntitySystem;
 import ttk.muxiuesd.system.SoundSystem;
+import ttk.muxiuesd.util.Direction;
 import ttk.muxiuesd.world.World;
 import ttk.muxiuesd.world.cat.CatFloat;
 import ttk.muxiuesd.world.cat.CatsHolder;
@@ -58,6 +59,7 @@ public abstract class Entity<T extends Entity<T>>
     /// 以下都是实体的基础数据（物理参数、渲染参数等）
     private float x, y;                     //实体的世界坐标
     private float velX, velY;               //实体的运动速度矢量
+    private float accelX, accelY;           //实体的加速度（本帧，结算后清零）
     private float width, height;            //实体的宽高（世界渲染）
     private float originX = 0f, originY = 0f;
     private float scaleX = 1f, scaleY = 1f;
@@ -241,7 +243,10 @@ public abstract class Entity<T extends Entity<T>>
     }
 
     /**
-     * 设置速度（基础速度）
+     * 设置速度（基础值）
+     * <p>
+     * 语义为主动移动的速度上限：实体本 tick 有加速度驱动且 {@code getSpeed() > 0} 时速度结算会按它
+     * 封顶（贴地时再乘 (1 - 方块摩擦)），0 表示不限速；被动移动（击退、抛射等无加速度冲量）不封顶
      * */
     public T setSpeed (float speed) {
         //守卫检查新值（原来检查旧值，负速度可被写入且无法改回）
@@ -249,6 +254,48 @@ public abstract class Entity<T extends Entity<T>>
             //写的是原始速度，状态效果改的是当前值
             this.getAttributesModifier().setBase(PropertyTypes.ENTITY_MOVE_SPEED, speed);
         }
+        return (T) this;
+    }
+
+    /**
+     * 获取实体的移动加速度（当前值，可能被状态效果改写）
+     * <p>
+     * 驱动方（玩家输入、状态机）按此值写入加速：{@code addAcceleration(方向 × 加速度)}
+     * */
+    public float getMoveAcceleration () {
+        return this.getAttributesModifier().getOrDefault(PropertyTypes.ENTITY_MOVE_ACCELERATION, 60f);
+    }
+
+    /**
+     * 设置移动加速度（基础值）
+     * */
+    public T setMoveAcceleration (float accel) {
+        this.getAttributesModifier().setBase(PropertyTypes.ENTITY_MOVE_ACCELERATION, accel);
+        return (T) this;
+    }
+
+    /**
+     * 获取移动减速系数（无驱动时速度每 1/20 秒保留 (1 - d)）
+     * <p>
+     * 没有写入过该属性的实体（旧存档）回退到 {@link #getDefaultMoveDeceleration()}
+     * */
+    public float getMoveDeceleration () {
+        return this.getAttributesModifier()
+            .getOrDefault(PropertyTypes.ENTITY_MOVE_DECELERATION, this.getDefaultMoveDeceleration());
+    }
+
+    /**
+     * 默认移动减速系数：基础实体不衰减，活物覆写为 0.5
+     * */
+    protected float getDefaultMoveDeceleration () {
+        return 0f;
+    }
+
+    /**
+     * 设置移动减速系数（基础值）
+     * */
+    public T setMoveDeceleration (float deceleration) {
+        this.getAttributesModifier().setBase(PropertyTypes.ENTITY_MOVE_DECELERATION, deceleration);
         return (T) this;
     }
 
@@ -324,6 +371,24 @@ public abstract class Entity<T extends Entity<T>>
         this.setVelocity(velocity.x, velocity.y);
         return (T) this;
     }
+
+    /**
+     * 按方向与速率一次性设置速度矢量（一次性冲量 / 发射时的便捷写法）
+     * <p>
+     * 注意：速度上限仍由 {@link #getSpeed()} 决定；本方法只写速度，不触碰加速度
+     * */
+    public T setVelocity(Direction direction, float speed) {
+        return this.setVelocity(direction.getX() * speed, direction.getY() * speed);
+    }
+
+    /**
+     * 按方向矢量与速率一次性设置速度矢量，方向矢量会被单位化
+     * */
+    public T setVelocity(Vector2 direction, float speed) {
+        Vector2 nor = new Vector2(direction).nor();
+        return this.setVelocity(nor.x * speed, nor.y * speed);
+    }
+
     public T setVelocity(float xVel, float yVel) {
         this.setVelX(xVel);
         this.setVelY(yVel);
@@ -345,6 +410,42 @@ public abstract class Entity<T extends Entity<T>>
 
     public T setVelY (float velY) {
         this.velY = velY;
+        return (T) this;
+    }
+
+    public float getAccelerationX () {
+        return this.accelX;
+    }
+
+    public T setAccelerationX (float accelX) {
+        this.accelX = accelX;
+        return (T) this;
+    }
+
+    public float getAccelerationY () {
+        return this.accelY;
+    }
+
+    public T setAccelerationY (float accelY) {
+        this.accelY = accelY;
+        return (T) this;
+    }
+
+    /**
+     * 累加加速度：同一帧可能有多个来源（玩家输入、AI 驱动、实体间推挤）
+     * */
+    public T addAcceleration (float accelX, float accelY) {
+        this.accelX += accelX;
+        this.accelY += accelY;
+        return (T) this;
+    }
+
+    /**
+     * 清零加速度（速度结算完成后调用）
+     * */
+    public T clearAcceleration () {
+        this.accelX = 0f;
+        this.accelY = 0f;
         return (T) this;
     }
 

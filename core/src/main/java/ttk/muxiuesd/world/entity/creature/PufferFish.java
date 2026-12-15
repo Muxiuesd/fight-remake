@@ -22,9 +22,11 @@ public class PufferFish extends CreatureEntity<PufferFish> {
 
     public PufferFish (World world, EntityType<? super PufferFish> entityType) {
         super(world, entityType, 5, 5, 1);
+        setOnGround(false);
         setSize(DEFAULT_SIZE);
         fastAddBodyHitBox();
         setSpeed(1f);
+        setMoveAcceleration(10f);
     }
 
     /**

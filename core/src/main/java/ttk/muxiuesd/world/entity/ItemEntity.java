@@ -9,11 +9,15 @@ import ttk.muxiuesd.interfaces.world.entity.PoolableEntity;
 import ttk.muxiuesd.registry.EntityTypes;
 import ttk.muxiuesd.registry.Pools;
 import ttk.muxiuesd.serialization.codecs.builders.EntityCodecBuilder;
+import ttk.muxiuesd.system.EntitySystem;
+import ttk.muxiuesd.util.Direction;
+import ttk.muxiuesd.util.Util;
 import ttk.muxiuesd.world.World;
 import ttk.muxiuesd.world.cat.CatBoolean;
 import ttk.muxiuesd.world.cat.CatFloat;
 import ttk.muxiuesd.world.cat.CatsHolder;
 import ttk.muxiuesd.world.entity.abs.Entity;
+import ttk.muxiuesd.world.entity.player.Player;
 import ttk.muxiuesd.world.item.ItemStack;
 
 
@@ -114,12 +118,34 @@ public class ItemEntity extends Entity<ItemEntity> implements Pool.Poolable, Poo
         super.update(delta);
     }
 
+    /**
+     * 被玩家吸引时每 tick 写入加速度：
+     * 目标速度指向玩家中心、随距离衰减（远处快、近处慢，避免在玩家周围环绕抖动）
+     * */
+    @Override
+    public void tick (World world, float delta) {
+        super.tick(world, delta);
+        if (!this.beingAttracted || delta <= 0f) return;
+        EntitySystem es = this.getEntitySystem();
+        if (es == null) return;
+        Player player = es.getPlayer();
+        if (player == null) return;
+
+        float distance = Util.getDistance(this, player);
+        float targetSpeed = Math.min(12f, distance * 4f);
+        Direction direction = new Direction(this.getCenterPos(), player.getCenterPos());
+        float targetVelX = direction.getX() * targetSpeed;
+        float targetVelY = direction.getY() * targetSpeed;
+        this.addAcceleration((targetVelX - this.getVelX()) / delta, (targetVelY - this.getVelY()) / delta);
+    }
+
     @Override
     public void reset () {
         setEntitySystem(null);
         setSpeed(0f);
         setPosition(0f, 0f);
         setVelocity(0f, 0f);
+        clearAcceleration();
         setOnGround(true);
         setItemStack(ItemStack.VOID);
         setLivingTime(0f);

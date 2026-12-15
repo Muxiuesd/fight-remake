@@ -22,14 +22,16 @@ public class EnemyAttackTargetState<T extends Enemy<?>> extends StateEnemy<T> {
         if (!entity.checkTarget()) {
             if (MathUtils.random(0, 1f) <= 0.7f) entity.setState(Enemy.STATE_REST);
             else entity.setState(Enemy.STATE_RANDOM_WALK);
+            return;
         }
+        //走位意图每逻辑帧写入一次
+        entity.chaseTarget(entity.getCurTarget(), delta);
     }
 
     @Override
     public void handle (World world, T entity, float delta) {
-        //目标由 tick 维护，这里只负责走位和攻击
+        //目标与走位由 tick 维护，这里只负责每帧的攻击判定
         if (entity.hasTarget()) {
-            entity.chaseTarget(entity.getCurTarget(), delta);
             entity.attack(delta);
         }
     }

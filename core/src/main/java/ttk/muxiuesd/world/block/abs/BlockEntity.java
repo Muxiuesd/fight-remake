@@ -113,8 +113,7 @@ public abstract class BlockEntity implements Updateable, Tickable, ICatData {
             itemEntity.setOnAirTimer(new TaskTimer(0.2f, 0, () -> itemEntity.setOnAirTimer(null)));
             float speed = MathUtils.random(1f, 1.56f);
             double radian = Util.randomRadian();
-            itemEntity.setSpeed(speed);
-            itemEntity.setVelocity(new Vector2((float) Math.cos(radian), (float) Math.sin(radian)));
+            itemEntity.setVelocity(new Vector2((float) Math.cos(radian), (float) Math.sin(radian)), speed);
             itemEntity.setLivingTime(Fight.ITEM_ENTITY_PICKUP_SPAN.getValue());
             es.add(itemEntity);
             shouldBeCleared[i] = true;

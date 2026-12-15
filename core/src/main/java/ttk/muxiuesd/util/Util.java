@@ -283,11 +283,6 @@ public class Util {
         //随机角度
         float radian = MathUtils.random() * MathUtils.PI2;
         float speed = MathUtils.random(minSpeed, maxSpeed);
-        float velX = MathUtils.cos(radian);
-        float velY = MathUtils.sin(radian);
-
-        entity
-            .setVelocity(velX, velY)
-            .setCurSpeed(speed);
+        entity.setVelocity(new Vector2(MathUtils.cos(radian), MathUtils.sin(radian)), speed);
     }
 }

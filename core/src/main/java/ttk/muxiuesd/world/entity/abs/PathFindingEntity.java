@@ -77,14 +77,14 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
     }
 
     @Override
-    public void update (float delta) {
-        super.update(delta);
+    public void tick (World world, float delta) {
+        super.tick(world, delta);
 
-        //击退中不接管速度：逃跑（fleeFrom）与脱困（updateStuck）都会直接 setVelocity，
-        //会盖掉刚写进去的击退速度，并且白白冻结状态机
+        //击退中不接管移动：逃跑（fleeFrom）与脱困（updateStuck）都会写入驱动加速度，
+        //会与击退速度叠加并干扰击退，并且白白冻结状态机
         if (this.isKnockback()) return;
 
-        //受击逃跑本能：逃跑期间持续远离攻击者
+        //受击逃跑本能：逃跑期间持续远离攻击者（每逻辑帧写入一次加速度）
         if (this.fleeTarget != null) {
             this.fleeTimer.update(delta);
             if (this.fleeTimer.isReady()) {
@@ -164,8 +164,7 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
             float sin = MathUtils.sin(rad);
             float x = baseDir.getX() * cos - baseDir.getY() * sin;
             float y = baseDir.getX() * sin + baseDir.getY() * cos;
-            this.setVelocity(x, y);
-            this.setCurSpeed(this.getSpeed());
+            this.addAcceleration(x * this.getMoveAcceleration(), y * this.getMoveAcceleration());
         }
     }
 
@@ -219,7 +218,6 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
         //无目标或目标死亡时不做任何移动
         if (target == null || (target instanceof LivingEntity<?> livingEntity && livingEntity.isDeath())) {
             this.stopNavigation();
-            this.setVelocity(0, 0);
             return;
         }
 
@@ -229,14 +227,12 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
             this.stopNavigation();
             Direction flowDir = this.getFlowDirection();
             if (flowDir != null) {
-                setVelocity(flowDir.getX(), flowDir.getY());
-                setCurSpeed(getSpeed());
+                addAcceleration(flowDir.getX() * getMoveAcceleration(), flowDir.getY() * getMoveAcceleration());
                 return;
             }
             //回退：流场不可达（被墙围死/未生成）时保持原来的直线走向目标
             Direction direction = new Direction(target.getX() - getX(), target.getY() - getY());
-            setVelocity(direction.getX(), direction.getY());
-            setCurSpeed(getSpeed());
+            addAcceleration(direction.getX() * getMoveAcceleration(), direction.getY() * getMoveAcceleration());
             return;
         }
 
@@ -258,7 +254,6 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
     public void navigateTo (float targetX, float targetY, float delta) {
         //到达目标（距离足够近）
         if (Math.abs(getX() - targetX) < 0.3f && Math.abs(getY() - targetY) < 0.3f) {
-            this.setVelocity(0, 0);
             this.currentPathWay = null;
             return;
         }
@@ -267,8 +262,7 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
         if (ps == null) {
             //无寻路系统，回退直线
             Direction direction = new Direction(targetX - getX(), targetY - getY());
-            setVelocity(direction.getX(), direction.getY());
-            setCurSpeed(getSpeed());
+            addAcceleration(direction.getX() * getMoveAcceleration(), direction.getY() * getMoveAcceleration());
             return;
         }
 
@@ -295,8 +289,7 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
             this.followPath();              //冷却期间继续走旧路径（若有），无路径则回退直线
             if (this.currentPathWay == null) {
                 Direction direction = new Direction(targetX - getX(), targetY - getY());
-                setVelocity(direction.getX(), direction.getY());
-                setCurSpeed(getSpeed());
+                addAcceleration(direction.getX() * getMoveAcceleration(), direction.getY() * getMoveAcceleration());
             }
             return;
         }
@@ -321,8 +314,7 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
         //寻路失败（不可达/超范围/预算耗尽）：启动冷却，回退直线走向目标
         this.pathRetryTimer = 0.3f;
         Direction direction = new Direction(targetX - getX(), targetY - getY());
-        setVelocity(direction.getX(), direction.getY());
-        setCurSpeed(getSpeed());
+        addAcceleration(direction.getX() * getMoveAcceleration(), direction.getY() * getMoveAcceleration());
     }
 
     /**
@@ -346,7 +338,6 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
      */
     private void followPath () {
         if (this.currentPathWay == null || this.pathIndex >= this.currentPathWay.getLength()) {
-            this.setVelocity(0, 0);
             this.currentPathWay = null;
             return;
         }
@@ -357,7 +348,6 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
         if (Math.abs(getX() - wayX) < 0.2f && Math.abs(getY() - wayY) < 0.2f) {
             this.pathIndex++;
             if (this.pathIndex >= this.currentPathWay.getLength()) {
-                this.setVelocity(0, 0);
                 this.currentPathWay = null;
                 return;
             }
@@ -366,8 +356,7 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
         }
 
         Direction direction = new Direction(wayX - getX(), wayY - getY());
-        setVelocity(direction.getX(), direction.getY());
-        setCurSpeed(getSpeed());
+        addAcceleration(direction.getX() * getMoveAcceleration(), direction.getY() * getMoveAcceleration());
     }
 
     /**
@@ -379,22 +368,19 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
     public void fleeFrom (Entity<?> target) {
         //无目标或目标死亡时不做任何移动
         if (target == null || (target instanceof LivingEntity<?> livingEntity && livingEntity.isDeath())) {
-            this.setVelocity(0, 0);
             return;
         }
 
         //优先使用流场的远离方向（指向代价最大的可达邻居，即远离流场目标）
         Direction awayDir = this.getFlowAwayDirection();
         if (awayDir != null) {
-            setVelocity(awayDir.getX(), awayDir.getY());
-            setCurSpeed(getSpeed());
+            addAcceleration(awayDir.getX() * getMoveAcceleration(), awayDir.getY() * getMoveAcceleration());
             return;
         }
 
         //回退：直线远离目标
         Direction direction = new Direction(getX() - target.getX(), getY() - target.getY());
-        setVelocity(direction.getX(), direction.getY());
-        setCurSpeed(getSpeed());
+        addAcceleration(direction.getX() * getMoveAcceleration(), direction.getY() * getMoveAcceleration());
     }
 
     /**
@@ -409,7 +395,6 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
     public void keepDistance (Entity<?> target, float minDist, float maxDist, float delta) {
         //无目标或目标死亡时不做任何移动
         if (target == null || (target instanceof LivingEntity<?> livingEntity && livingEntity.isDeath())) {
-            this.setVelocity(0, 0);
             return;
         }
 
@@ -420,9 +405,6 @@ public abstract class PathFindingEntity<T extends PathFindingEntity<T>> extends 
         } else if (distance > maxDist) {
             //太远，靠近
             this.chaseTarget(target, delta);
-        } else {
-            //距离合适，原地不动
-            this.setVelocity(0, 0);
         }
     }
 

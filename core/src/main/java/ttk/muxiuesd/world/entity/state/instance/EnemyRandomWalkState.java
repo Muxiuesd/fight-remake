@@ -31,11 +31,9 @@ public class EnemyRandomWalkState<T extends Enemy<?>> extends StateEnemy<T> {
         //决策：游走途中发现目标就立刻进入攻击状态
         if (entity.checkTarget()) {
             entity.setState(Enemy.STATE_ATTACK_TARGET);
+            return;
         }
-    }
-
-    @Override
-    public void handle (World world, T entity, float delta) {
+        //计时器与走位意图每逻辑帧推进一次
         updateAndCheckTimer(delta,
             () -> {
                 //随机游走结束
@@ -53,6 +51,11 @@ public class EnemyRandomWalkState<T extends Enemy<?>> extends StateEnemy<T> {
                 }
             }
         );
+    }
+
+    @Override
+    public void handle (World world, T entity, float delta) {
+        //走位与计时器由 tick 维护
     }
 
     /**

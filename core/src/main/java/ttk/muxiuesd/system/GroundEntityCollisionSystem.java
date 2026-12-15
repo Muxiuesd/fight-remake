@@ -3,6 +3,7 @@ package ttk.muxiuesd.system;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Array;
+import ttk.muxiuesd.interfaces.Tickable;
 import ttk.muxiuesd.registry.EntityTypes;
 import ttk.muxiuesd.system.abs.WorldSystem;
 import ttk.muxiuesd.util.ChunkPosition;
@@ -17,15 +18,12 @@ import ttk.muxiuesd.world.hitbox.Hitbox;
 import ttk.muxiuesd.world.hitbox.RectHitbox;
 import ttk.muxiuesd.world.wall.Wall;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /**
  * 地面的实体的碰撞系统
  * <p>
  * 处理所有地面实体与墙体的碰撞
  * */
-public class GroundEntityCollisionSystem extends WorldSystem {
+public class GroundEntityCollisionSystem extends WorldSystem implements Tickable {
     public final String TAG = this.getClass().getName();
 
     // 精度控制
@@ -38,17 +36,16 @@ public class GroundEntityCollisionSystem extends WorldSystem {
     /// 实体间软碰撞参数
     //两个轴的重叠量都小于该值时不施加推开力（允许轻微贴脸重叠，如近战贴身）
     private static final float MIN_PUSH_OVERLAP = 0.1f;
-    //推开力系数：重叠每多 1 格，推开速度增加该值（格/秒）
-    private static final float PUSH_STIFFNESS = 4f;
-    //推开速度上限（格/秒），防止推开力超过移动意图导致实体永远无法靠近
-    private static final float MAX_PUSH_SPEED = 2f;
+    //推开加速度系数：重叠每多 1 格，推开加速度增加该值（格/秒²）
+    //0.1 格重叠时推力 8，0.25 格达到上限
+    private static final float PUSH_ACCELERATION = 80f;
+    //推开加速度上限（格/秒²），低于玩家(60)/敌人(30)/鸡(20)的移动加速度，保证实体能顶着推挤靠近
+    private static final float MAX_PUSH_ACCELERATION = 20f;
 
     private final EntitySystem es;
     private final ChunkSystem cs;
     /// 实体间推挤的参与者复用数组（避免每帧分配）
     private final Array<Entity<?>> pushParticipants = new Array<>();
-    /// 本帧每个实体收到的推开速度分量（位移后清零，保证分离后无排斥残留）
-    private final HashMap<Entity<?>, Vector2> pushVelocities = new HashMap<>();
 
     public GroundEntityCollisionSystem(World world) {
         super(world);
@@ -57,11 +54,20 @@ public class GroundEntityCollisionSystem extends WorldSystem {
     }
 
     @Override
-    public void update (float delta) {
-        // 实体间软碰撞：重叠时向最小分离轴方向叠加推开速度（在位移之前生效，
-        // 推开速度参与本帧位移；位移完成后立即清零，分离后不再有任何排斥作用）
-        this.applyPushForces();
+    public void initialize () {
+        //推挤加速度写入逻辑帧：本系统在 MainWorld 中注册晚于 EntitySystem，tick 也在其结算之后，
+        //推开加速度在下一 tick 结算时生效
+        getWorld().getSystem(TimeSystem.class).add(this);
+    }
 
+    @Override
+    public void tick (World world, float delta) {
+        // 实体间软碰撞：重叠时向最小分离轴方向写入推开加速度
+        this.applyPushForces();
+    }
+
+    @Override
+    public void update (float delta) {
         // 敌方实体与墙体的碰撞
         Array<Enemy<?>> enemies = es.getEnemyEntity();
         for (Enemy<?> enemy : enemies) {
@@ -86,23 +92,18 @@ public class GroundEntityCollisionSystem extends WorldSystem {
             this.checkEntityWithWallCollisions(player, delta);
         }
 
-        // 推开速度用完即清零：不影响下一帧的移动意图（尤其玩家的启动加速 lerp，
-        // 否则推开分量会以 lerp 比例残留滑行，分离后仍有"排斥"感）
-        this.clearPushForces();
     }
 
     /**
-     * 实体间软碰撞：hitbox 允许重叠，但重叠时会产生一股推开"力"（叠加到速度矢量）
+     * 实体间软碰撞：hitbox 允许重叠，但重叠时会产生加速度沿最小分离轴方向推开双方
      * <p>
      * 参与推挤的实体：敌人、生物、玩家（物品小而多，不参与，避免抖动）。
-     * 推开速度沿最小分离轴方向施加，大小与重叠量成正比（弹性推开），上限为
-     * {@link #MAX_PUSH_SPEED}。推开速度只在施加的当帧位移中生效，位移后由
-     * {@link #clearPushForces()} 清零，表现为"每帧重新施加的弹性力"而非速度累积
+     * 推开加速度累加进实体唯一的加速度字段，大小与重叠量成正比，上限为
+     * {@link #MAX_PUSH_ACCELERATION}；在 EntitySystem 结算之后写入，所以下一 tick 结算时生效
      */
     private void applyPushForces () {
         Array<Entity<?>> participants = this.pushParticipants;
         participants.clear();
-        pushVelocities.clear();
         for (Enemy<?> enemy : es.getEnemyEntity()) {
             participants.add(enemy);
         }
@@ -136,66 +137,20 @@ public class GroundEntityCollisionSystem extends WorldSystem {
                 }
 
                 if (overlapX < overlapY) {
-                    //沿 X 轴推开，力与重叠量成正比且封顶
-                    float push = Math.min(overlapX * PUSH_STIFFNESS, MAX_PUSH_SPEED);
+                    //沿 X 轴推开，加速度与重叠量成正比且封顶
+                    float push = Math.min(overlapX * PUSH_ACCELERATION, MAX_PUSH_ACCELERATION);
                     float sign = dx > 0 ? 1f : -1f;
-                    a.setVelX(a.getVelX() + sign * push);
-                    b.setVelX(b.getVelX() - sign * push);
-                    //记录推开分量，位移后清零
-                    this.accumulatePushVelocity(a, sign * push, 0);
-                    this.accumulatePushVelocity(b, -sign * push, 0);
+                    a.addAcceleration(sign * push, 0);
+                    b.addAcceleration(-sign * push, 0);
                 } else {
                     //沿 Y 轴推开
-                    float push = Math.min(overlapY * PUSH_STIFFNESS, MAX_PUSH_SPEED);
+                    float push = Math.min(overlapY * PUSH_ACCELERATION, MAX_PUSH_ACCELERATION);
                     float sign = dy > 0 ? 1f : -1f;
-                    a.setVelY(a.getVelY() + sign * push);
-                    b.setVelY(b.getVelY() - sign * push);
-                    //记录推开分量，位移后清零
-                    this.accumulatePushVelocity(a, 0, sign * push);
-                    this.accumulatePushVelocity(b, 0, -sign * push);
+                    a.addAcceleration(0, sign * push);
+                    b.addAcceleration(0, -sign * push);
                 }
             }
         }
-    }
-
-    /**
-     * 累加记录某个实体的推开速度分量（一个实体可能同时被多个实体推）
-     */
-    private void accumulatePushVelocity (Entity<?> entity, float pushX, float pushY) {
-        Vector2 pushVel = this.pushVelocities.get(entity);
-        if (pushVel == null) {
-            pushVel = new Vector2();
-            this.pushVelocities.put(entity, pushVel);
-        }
-        pushVel.x += pushX;
-        pushVel.y += pushY;
-    }
-
-    /**
-     * 位移完成后清零推开速度分量：实体不再重叠的下一帧起不再有任何排斥作用
-     */
-    private void clearPushForces () {
-        for (Map.Entry<Entity<?>, Vector2> entry : this.pushVelocities.entrySet()) {
-            Entity<?> entity = entry.getKey();
-            Vector2 pushVel = entry.getValue();
-            entity.setVelX(entity.getVelX() - pushVel.x);
-            entity.setVelY(entity.getVelY() - pushVel.y);
-        }
-        this.pushVelocities.clear();
-    }
-
-    /**
-     * 推开分量被墙碰撞清零后标记为已消耗
-     * <p>
-     * 推开速度叠加进 velocity 后，若该轴撞墙被 {@code setVelX/setVelY(0)} 清零，
-     * clearPushForces 再减去推开分量会产生反向速度（贴墙被推时反向滑）。
-     * 撞墙时把该轴推开分量置 0，清除阶段便不再减它
-     */
-    private void markPushConsumed (Entity<?> entity, boolean xAxis) {
-        Vector2 pushVel = this.pushVelocities.get(entity);
-        if (pushVel == null) return;
-        if (xAxis) pushVel.x = 0f;
-        else pushVel.y = 0f;
     }
 
     /**
@@ -252,16 +207,17 @@ public class GroundEntityCollisionSystem extends WorldSystem {
 
             // 返回被分离的轴（位标记：1=X，2=Y）
             int separatedAxis = this.fixCollisions(rect);
+            //撞墙的轴同时清掉速度和加速度：墙面抵消法向速度与法向加速度，
+            //避免结算后才写入的加速度（如推挤）残留在被阻挡的轴上，下一 tick 又变成朝墙的速度
             if ((separatedAxis & 1) != 0) {
                 stepX = 0;
                 entity.setVelX(0);
-                //推开分量也被墙清零了，标记已消耗（否则 clearPushForces 会减出反向速度）
-                this.markPushConsumed(entity, true);
+                entity.setAccelerationX(0);
             }
             if ((separatedAxis & 2) != 0) {
                 stepY = 0;
                 entity.setVelY(0);
-                this.markPushConsumed(entity, false);
+                entity.setAccelerationY(0);
             }
 
             // 如果X和Y轴都发生碰撞，提前退出循环
