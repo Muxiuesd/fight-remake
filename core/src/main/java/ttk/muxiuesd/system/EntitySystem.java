@@ -155,9 +155,9 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
             entityArray.add(entity);
         }
         this.entities.add(entity);
-        //把实体添加进相应的渲染层级
-        if (this.renderableEntities.containsKey(entity.getRenderLayer()))
-            this.renderableEntities.get(entity.getRenderLayer()).add(entity);
+        //新实体默认不活跃：先放入静默组，等待下一次逻辑帧开头的活跃判定，
+        //活跃后再加入对应渲染层级（失活实体不参与渲染）
+        this.incationEntity.add(entity);
         //防止没有指定实体系统
         entity.setEntitySystem(this);
         entity.lazyInitialize();
@@ -207,15 +207,16 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
 
         this.updateEntities(delta);
 
-        //实体集合的维护每帧做一次：放在 tick 里的话一帧补跑多步就会重复跑，徒增开销
-        this.calculateNeedActiveEntity();
-        this.calculateInactionEntity();
-
         this.checkTasks();
     }
 
     @Override
     public void tick (World world, float delta) {
+        //活跃实体的判定每个逻辑帧只做一次：更新阶段沿用上一 tick 的活跃快照，
+        //切换后失活实体不会再被执行 update/tick、碰撞、推挤与渲染
+        this.calculateNeedActiveEntity();
+        this.calculateInactionEntity();
+
         //每一个可更新实体的tick更新（AI 决策与移动意图写入）
         this.updatableEntity.forEach(entity -> entity.tick(world, delta));
 
@@ -403,13 +404,17 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
 
     /**
      * 计算需要更新的实体（活跃实体）
+     * <p>
+     * 距玩家中心不超过 {@link Fight#ENTITY_UPDATE_RANGE} 的实体为活跃；
+     * 只维护 updatableEntity/incationEntity 与渲染层级分组，
+     * 不修改速度、加速度、计时器等实体状态
      * */
     private void calculateNeedActiveEntity() {
         Player player = this.getPlayer();
         if (player == null) return;
-        for (Entity<?> entity: this.getEntities()) {
-            float distance = Util.getDistance(entity, player);
-            if (distance <= Fight.ENTITY_UPDATE_RANGE.getValue()) {
+        float updateRange = Fight.ENTITY_UPDATE_RANGE.getValue();
+        for (Entity<?> entity : this.entities) {
+            if (Util.getDistance(entity, player) <= updateRange) {
                 this.activateEntity(entity);
             }
         }
@@ -421,9 +426,9 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
     private void calculateInactionEntity() {
         Player player = this.getPlayer();
         if (player == null) return;
-        for (Entity<?> entity: this.getEntities()) {
-            float distance = Util.getDistance(entity, player);
-            if (distance > Fight.ENTITY_UPDATE_RANGE.getValue()) {
+        float updateRange = Fight.ENTITY_UPDATE_RANGE.getValue();
+        for (Entity<?> entity : this.entities) {
+            if (Util.getDistance(entity, player) > updateRange) {
                 this.deactivateEntity(entity);
             }
         }
@@ -439,6 +444,11 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
         if (this.incationEntity.contains(entity, true)) {
             this.incationEntity.removeValue(entity, true);
         }
+        //只有活跃实体进入对应的渲染层级
+        Array<Entity<?>> renderLayerEntities = this.renderableEntities.get(entity.getRenderLayer());
+        if (renderLayerEntities != null && !renderLayerEntities.contains(entity, true)) {
+            renderLayerEntities.add(entity);
+        }
     }
 
     /**
@@ -450,6 +460,11 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
         }
         if (this.updatableEntity.contains(entity, true)) {
             this.updatableEntity.removeValue(entity, true);
+        }
+        //失活实体不参与渲染
+        Array<Entity<?>> renderLayerEntities = this.renderableEntities.get(entity.getRenderLayer());
+        if (renderLayerEntities != null) {
+            renderLayerEntities.removeValue(entity, true);
         }
     }
 
@@ -616,7 +631,7 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
     @Override
     public void renderShape (ShapeRenderer batch) {
         if (this.renderHitbox) {
-            for (Entity entity : this.entities) {
+            for (Entity<?> entity : this.updatableEntity) {
                 Hitbox hitbox = entity.getBodyHitbox();
                 if (hitbox instanceof RectHitbox rectHitbox){
                     //画碰撞箱方框

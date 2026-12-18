@@ -120,6 +120,8 @@ public class PlayerSystem extends WorldSystem implements Tickable {
         this.bubbleEmitTimer.update(delta);
 
         Player player = this.getPlayer();
+        //玩家同样遵守实体活跃规则：在静默组中（新加入尚未到下一 tick 判定）时不写任何玩家状态
+        if (player == null || this.getManager().getSystem(EntitySystem.class).getIncationEntity().contains(player, true)) return;
         player.setUsingItem(false);
 
         if (player.isDeath()) {
@@ -160,7 +162,9 @@ public class PlayerSystem extends WorldSystem implements Tickable {
     @Override
     public void tick (World world, float delta) {
         Player curPlayer = this.getPlayer();
-        if (curPlayer == null || curPlayer.isDeath()) return;
+        //玩家同样遵守实体活跃规则：静默期间不写加速度（新玩家第一个 tick 时 PlayerSystem 先于 EntitySystem 执行）
+        if (curPlayer == null || curPlayer.isDeath()
+            || this.getManager().getSystem(EntitySystem.class).getIncationEntity().contains(curPlayer, true)) return;
 
         float moveInputX = 0f;
         float moveInputY = 0f;

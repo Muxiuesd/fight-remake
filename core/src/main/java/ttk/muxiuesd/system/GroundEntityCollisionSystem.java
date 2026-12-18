@@ -71,24 +71,27 @@ public class GroundEntityCollisionSystem extends WorldSystem implements Tickable
         // 敌方实体与墙体的碰撞
         Array<Enemy<?>> enemies = es.getEnemyEntity();
         for (Enemy<?> enemy : enemies) {
+            if (es.getIncationEntity().contains(enemy, true)) continue;
             this.checkEntityWithWallCollisions(enemy, delta);
         }
 
         // 生物实体与墙体的碰撞
         Array<LivingEntity<?>> creatures = es.getEntityArray(EntityTypes.CREATURE);
         for (LivingEntity<?> creature : creatures) {
+            if (es.getIncationEntity().contains(creature, true)) continue;
             this.checkEntityWithWallCollisions(creature, delta);
         }
 
         // 物品实体与墙体的碰撞
         Array<ItemEntity> items = es.getEntityArray(EntityTypes.ITEM_ENTITY);
         for (ItemEntity item : items) {
+            if (es.getIncationEntity().contains(item, true)) continue;
             this.checkEntityWithWallCollisions(item, delta);
         }
 
         // 玩家实体与墙体的碰撞
         Player player = es.getPlayer();
-        if (player != null) {
+        if (player != null && !es.getIncationEntity().contains(player, true)) {
             this.checkEntityWithWallCollisions(player, delta);
         }
 
@@ -105,13 +108,14 @@ public class GroundEntityCollisionSystem extends WorldSystem implements Tickable
         Array<Entity<?>> participants = this.pushParticipants;
         participants.clear();
         for (Enemy<?> enemy : es.getEnemyEntity()) {
-            participants.add(enemy);
+            //只有活跃实体参与推挤；失活实体保持冻结
+            if (!es.getIncationEntity().contains(enemy, true)) participants.add(enemy);
         }
         for (LivingEntity<?> creature : es.getEntityArray(EntityTypes.CREATURE)) {
-            participants.add(creature);
+            if (!es.getIncationEntity().contains(creature, true)) participants.add(creature);
         }
         Player player = es.getPlayer();
-        if (player != null) {
+        if (player != null && !es.getIncationEntity().contains(player, true)) {
             participants.add(player);
         }
 
@@ -157,6 +161,9 @@ public class GroundEntityCollisionSystem extends WorldSystem implements Tickable
      * 核心算法：对某个实体的碰撞箱与墙体做连续碰撞检测 (CCD)
      * */
     public void checkEntityWithWallCollisions (Entity<?> entity, float delta) {
+        //失活实体不参与碰撞与位移，保持冻结
+        if (es.getIncationEntity().contains(entity, true)) return;
+
         Hitbox bodyHitbox = entity.getBodyHitbox();
         if (!(bodyHitbox instanceof RectHitbox rectBodyHitbox)) {
             return;

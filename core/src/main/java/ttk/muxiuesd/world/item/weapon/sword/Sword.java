@@ -47,6 +47,8 @@ public class Sword extends Weapon {
             range, 60f
         );
         for (Enemy<?> enemy : entities) {
+            //只攻击活跃实体，失活实体的状态保持冻结
+            if (es.getIncationEntity().contains(enemy, true)) continue;
             enemy.applyDamage(DamageTypes.SWORD, user);
             //发送事件
             EventBus.post(EventTypes.ENTITY_HURT, new EventPosterEntityHurt(world, user, enemy));
@@ -59,6 +61,7 @@ public class Sword extends Weapon {
             range, 60f
         );
         for (LivingEntity<?> le : livingEntities) {
+            if (es.getIncationEntity().contains(le, true)) continue;
             le.applyDamage(DamageTypes.SWORD, user);
             //发送事件
             EventBus.post(EventTypes.ENTITY_HURT, new EventPosterEntityHurt(world, user, le));

@@ -49,7 +49,8 @@ public class BulletCollisionSystem extends WorldSystem {
         allBullets.addAll(es.getEnemyBulletEntity());
 
         for (Bullet bullet : allBullets) {
-            if (!bullet.isAlive()) continue;
+            //子弹同样遵守活跃规则：失活后冻结（不移动、不检测碰撞、不扣寿命）
+            if (!bullet.isAlive() || es.getIncationEntity().contains(bullet, true)) continue;
 
             // 根据子弹类型获取相关碰撞目标（墙体+实体）
             Array<Wall<?>> relevantWalls = getRelevantWalls(delta, bullet);
@@ -146,6 +147,8 @@ public class BulletCollisionSystem extends WorldSystem {
 
             // 只保留路径范围内的实体
             for (LivingEntity<?> entity : entities) {
+                //失活实体保持冻结，不作为碰撞目标
+                if (es.getIncationEntity().contains(entity, true)) continue;
                 Hitbox entityBodyHitbox = entity.getBodyHitbox();
                 if (entityBodyHitbox instanceof RectHitbox entityRectHitbox) {
                     if (pathBounds.overlaps(entityRectHitbox.getRectangle())) {
@@ -229,7 +232,7 @@ public class BulletCollisionSystem extends WorldSystem {
         if (bodyHitbox instanceof RectHitbox rectHitbox) {
             Rectangle bulletRectHitbox = rectHitbox.getRectangle();
             for (LivingEntity<?> target : targets) {
-                if (target.isDeath()) continue;
+                if (target.isDeath() || es.getIncationEntity().contains(target, true)) continue;
 
                 Hitbox targetBodyHitbox = target.getBodyHitbox();
                 if (targetBodyHitbox instanceof RectHitbox targetRectHitbox) {
@@ -268,6 +271,7 @@ public class BulletCollisionSystem extends WorldSystem {
         Array<Bullet<?>> playerBulletEntity = es.getPlayerBulletEntity();
         Array<Bullet<?>> enemyBulletEntity = es.getEnemyBulletEntity();
         for (Bullet<?> bullet : playerBulletEntity) {
+            if (es.getIncationEntity().contains(bullet, true)) continue;
             Hitbox hitbox = bullet.getBodyHitbox();
             if (hitbox instanceof RectHitbox rectHitbox) {
                 Rectangle box = rectHitbox.getRectangle();
@@ -275,6 +279,7 @@ public class BulletCollisionSystem extends WorldSystem {
             }
         }
         for (Bullet<?> bullet : enemyBulletEntity) {
+            if (es.getIncationEntity().contains(bullet, true)) continue;
             Hitbox hitbox = bullet.getBodyHitbox();
             if (hitbox instanceof RectHitbox rectHitbox) {
                 Rectangle box = rectHitbox.getRectangle();
