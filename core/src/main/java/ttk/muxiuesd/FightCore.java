@@ -2,9 +2,11 @@ package ttk.muxiuesd;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import com.badlogic.gdx.Screen;
 import game.muxiuesd.bedrockcore.app.GameCore;
 import ttk.muxiuesd.event.EventTypes;
 import ttk.muxiuesd.interfaces.FixedTickable;
+import ttk.muxiuesd.key.InputBinding;
 import ttk.muxiuesd.lang.FI18N;
 import ttk.muxiuesd.registry.Fonts;
 import ttk.muxiuesd.render.RenderPipe;
@@ -51,6 +53,7 @@ public class FightCore extends GameCore {
      * 固定节拍时钟：TPS、每 tick 的固定间隔、这一帧该跑几步逻辑帧都由它决定
      * */
     private final FixedTickClock tickClock = new FixedTickClock();
+    private Screen lastScreen;
 
     @Override
     public void create() {
@@ -100,27 +103,44 @@ public class FightCore extends GameCore {
         //延迟交换游戏屏幕
         exchangeScreen();
 
+        Screen activeScreen = getActiveScreen();
+        if (activeScreen != this.lastScreen) {
+            this.lastScreen = activeScreen;
+            //切场景不把暂停期间的时间/输入边沿带进新场景
+            this.tickClock.reset();
+            InputBinding.reset();
+        }
+
         float deltaTime = Gdx.graphics.getDeltaTime();
 
         Perf.begin();
-        //游戏系统的更新
+        //帧首采样输入：tick 只读取采样结果，不直接读 libGDX 的帧输入状态
+        Perf.start("input_sample");
+        InputBinding.sample();
+        Perf.stop();
+
+        //逻辑帧更新：核心计算按固定节拍跑，每步 delta 恒为 tickSpan
+        //跑几步由累加器按真实帧耗时决定；每个 tick 取走此前的输入边沿
+        Perf.start("game_tick");
+        int steps = this.tickClock.advance(deltaTime);
+        float tickSpan = this.tickClock.getTickSpan();
+        for (int i = 0; i < steps; i++) {
+            InputBinding.beginTick();
+            try {
+                this.tickScreen(tickSpan);
+            } finally {
+                InputBinding.endTick();
+            }
+        }
+        Perf.stop();
+
+        //表现层更新：游戏系统（GUI、音频等）、屏幕（相机、粒子、UI、渲染）
         Perf.start("game_system_update");
         GameSystemManager.getInstance().update(deltaTime);
         Perf.stop();
 
-        //screen的更新
         Perf.start("game_screen_update");
         updateScreen(deltaTime);
-        Perf.stop();
-
-        //逻辑帧更新：核心计算按固定节拍跑，帧率高低与掉帧都不改变它的语义
-        //跑几步由累加器按真实帧耗时决定，每步传入的是这一步应当代表的真实时间
-        Perf.start("game_tick");
-        int steps = this.tickClock.advance(deltaTime);
-        float stepDelta = this.tickClock.getStepDelta();
-        for (int i = 0; i < steps; i++) {
-            this.tickScreen(stepDelta);
-        }
         Perf.stop();
 
         //游戏渲染部分
@@ -136,7 +156,7 @@ public class FightCore extends GameCore {
             Perf.RECORDER.getDataStack().forEach((data) -> {
                 System.out.println("操作：" + data.getName() + " 耗时：" + data.getCostTime() + " 毫秒");
             });
-            System.out.println("逻辑帧：步数=" + steps + " 本帧步长=" + stepDelta + " 秒 TPS="
+            System.out.println("逻辑帧：步数=" + steps + " 固定步长=" + tickSpan + " 秒 TPS="
                 + this.tickClock.getTicksPerSecond() + " 累计丢弃=" + this.tickClock.getDroppedRealTime() + " 秒");
             System.out.println("------");
         }
@@ -145,10 +165,10 @@ public class FightCore extends GameCore {
     /**
      * 逻辑帧（tick）更新
      * <p>
-     * 与 updateScreen 平级：updateScreen 用真实帧间隔，本方法用 {@link FixedTickClock} 给出的
-     * 真实步长（单步上限 {@link FixedTickClock#MAX_TICK_DELTA} 秒）。
-     * 它只驱动"内部演化"（实体 AI 决策、速度积分、方块实体与作物），
-     * 位移与碰撞、输入、相机、粒子、UI 这些"接触外部"的事仍然每帧在 update 里做
+     * 与 updateScreen 平级：updateScreen 用真实帧间隔做表现层更新，
+     * 本方法用 {@link FixedTickClock} 给出的固定步长（1 / TPS）驱动全部模拟逻辑：
+     * 输入消费、实体 AI、速度积分、位移与碰撞、方块实体、作物、世界交互。
+     * 相机、粒子、UI、渲染等表现层仍然每帧在 update / render 里做
      * */
     public void tickScreen (float tickSpan) {
         if (this.getActiveScreen() instanceof FixedTickable fixedTickable) {

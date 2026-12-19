@@ -64,10 +64,7 @@ public class GroundEntityCollisionSystem extends WorldSystem implements Tickable
     public void tick (World world, float delta) {
         // 实体间软碰撞：重叠时向最小分离轴方向写入推开加速度
         this.applyPushForces();
-    }
 
-    @Override
-    public void update (float delta) {
         // 敌方实体与墙体的碰撞
         Array<Enemy<?>> enemies = es.getEnemyEntity();
         for (Enemy<?> enemy : enemies) {
@@ -94,7 +91,6 @@ public class GroundEntityCollisionSystem extends WorldSystem implements Tickable
         if (player != null && !es.getIncationEntity().contains(player, true)) {
             this.checkEntityWithWallCollisions(player, delta);
         }
-
     }
 
     /**

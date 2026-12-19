@@ -128,19 +128,6 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     public void update (float delta) {
         super.update(delta);
 
-        this.updateStatusEffect(delta);
-
-        this.getBackpack().update(delta);
-        this.attackedTimer.update(delta);
-        this.attackedTimer.isReady();
-        this.effectPreSecondTimer.update(delta);
-        this.effectPreSecondTimer.isReady();
-
-        //处理当前状态（击退中暂停状态机，避免 AI 意图覆盖击退速度）
-        if (!this.isKnockback() && this.getCurState() != null) {
-            this.getCurState().handle(getEntitySystem().getWorld(), (T) this, delta);
-        }
-
         if (this.swingHandTimer != null) {
             this.swingHandTimer.update(delta);
             this.swingHandTimer.isReady();
@@ -161,11 +148,22 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
         //速度衰减不在这里做，交给 EntitySystem.settleEntitySpeed 按无意图/摩擦规则统一处理
         this.updateKnockbackTimer(delta);
 
+        //状态效果持续时间按逻辑帧结算
+        this.updateStatusEffect(delta);
+
+        //物品使用计时、状态效果每秒触发、受击状态都按逻辑帧推进
+        this.getBackpack().update(delta);
+        this.attackedTimer.update(delta);
+        this.attackedTimer.isReady();
+        this.effectPreSecondTimer.update(delta);
+        this.effectPreSecondTimer.isReady();
+
         //状态效果按逻辑帧结算：tick 跑几次就结算几次，与帧率无关（毒、治疗都靠它）
         this.effects.forEach((statusEffect, data) -> statusEffect.applyEffectTick(this, data.getLevel()));
 
-        //击退中暂停状态机，避免决策出来的速度盖掉击退速度
+        //处理当前状态（击退中暂停状态机，避免 AI 意图覆盖击退速度）
         if (!this.isKnockback() && this.getCurState() != null) {
+            this.getCurState().handle(world, (T) this, delta);
             this.getCurState().tick(world, (T) this, delta);
         }
     }

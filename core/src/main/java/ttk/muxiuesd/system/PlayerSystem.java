@@ -108,10 +108,13 @@ public class PlayerSystem extends WorldSystem implements Tickable {
     public void placePlayerAtInitialPosition (Vector2 spawn) {
         if (this.playerLoaded) {
             //读档位置已由玩家数据读出，保持不动（初始区块由预加载加载）
+            //同步上一 tick 位置，避免首帧插值从 (0,0) 拖回读档位置
+            this.player.syncPrevPosition();
             return;
         }
         //首次进入 → 设置到出生点（初始区块由预加载加载）
         this.player.setPosition(spawn.x, spawn.y);
+        this.player.syncPrevPosition();
     }
 
     @Override
@@ -122,13 +125,6 @@ public class PlayerSystem extends WorldSystem implements Tickable {
         Player player = this.getPlayer();
         //玩家同样遵守实体活跃规则：在静默组中（新加入尚未到下一 tick 判定）时不写任何玩家状态
         if (player == null || this.getManager().getSystem(EntitySystem.class).getIncationEntity().contains(player, true)) return;
-        player.setUsingItem(false);
-
-        if (player.isDeath()) {
-            EventBus.post(EventTypes.PLAYER_DEATH, new EventPosterPlayerDeath(getWorld(), player));
-            this.remakePlayer();
-            return;
-        }
         //玩家速度计算
         ChunkSystem cs = getManager().getSystem(ChunkSystem.class);
         Vector2 playerCenter = this.player.getCenterPos();
@@ -147,8 +143,6 @@ public class PlayerSystem extends WorldSystem implements Tickable {
                 player.getScale(), MathUtils.random(0, 360), 2f);
         }
 
-        this.handleInput(delta);
-
         //玩家行走脚下粒子（移速越快脚步越密集、粒子越多）
         this.emitFootstepParticle(player, cs);
 
@@ -163,8 +157,17 @@ public class PlayerSystem extends WorldSystem implements Tickable {
     public void tick (World world, float delta) {
         Player curPlayer = this.getPlayer();
         //玩家同样遵守实体活跃规则：静默期间不写加速度（新玩家第一个 tick 时 PlayerSystem 先于 EntitySystem 执行）
-        if (curPlayer == null || curPlayer.isDeath()
+        if (curPlayer == null
             || this.getManager().getSystem(EntitySystem.class).getIncationEntity().contains(curPlayer, true)) return;
+
+        curPlayer.setUsingItem(false);
+        if (curPlayer.isDeath()) {
+            EventBus.post(EventTypes.PLAYER_DEATH, new EventPosterPlayerDeath(getWorld(), curPlayer));
+            this.remakePlayer();
+            return;
+        }
+
+        this.handleInput(delta);
 
         float moveInputX = 0f;
         float moveInputY = 0f;
@@ -325,6 +328,8 @@ public class PlayerSystem extends WorldSystem implements Tickable {
         cs.loadChunkBlocking(cs.getChunkPos(spawn.x, spawn.y));
         //防御：万一出生点不在可站立位置，向上找安全处兜底
         this.ensureSafeSpawnPosition();
+        //传送后同步上一 tick 位置，避免插值从传送前的位置拖到出生点
+        player.syncPrevPosition();
     }
 
     /**

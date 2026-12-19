@@ -7,6 +7,7 @@ import com.badlogic.gdx.utils.Array;
 import ttk.muxiuesd.event.EventBus;
 import ttk.muxiuesd.event.EventTypes;
 import ttk.muxiuesd.event.poster.EventPosterEntityHurt;
+import ttk.muxiuesd.interfaces.Tickable;
 import ttk.muxiuesd.registry.DamageTypes;
 import ttk.muxiuesd.registry.EntityTypes;
 import ttk.muxiuesd.system.abs.WorldSystem;
@@ -26,7 +27,7 @@ import ttk.muxiuesd.world.wall.Wall;
  * <p>
  * 子弹与墙体或者实体的碰撞
  * */
-public class BulletCollisionSystem extends WorldSystem {
+public class BulletCollisionSystem extends WorldSystem implements Tickable {
     public final String TAG = this.getClass().getName();
 
     private EntitySystem es;
@@ -39,7 +40,12 @@ public class BulletCollisionSystem extends WorldSystem {
     }
 
     @Override
-    public void update(float delta) {
+    public void initialize () {
+        getWorld().getSystem(TimeSystem.class).add(this);
+    }
+
+    @Override
+    public void tick (World world, float delta) {
         this.checkBulletCollision(delta);
     }
 

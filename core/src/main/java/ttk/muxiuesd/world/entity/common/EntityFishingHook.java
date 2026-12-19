@@ -61,6 +61,22 @@ public class EntityFishingHook extends Entity<EntityFishingHook> {
 
     @Override
     public void update (float delta) {
+        //表现层：水中漂浮与气泡（逻辑位置在tick里推进）
+        if (this.moveTimer == null || this.moveTimer.isReady()) {
+            if (this.cs != null && this.cs.getBlock(getX(), getY()) instanceof BlockWater) {
+                this.cycle += delta / 2;
+                if (this.cycle > 1f) this.cycle -= 1f;
+                this.positionOffset.set(0, MathUtils.sin(MathUtils.PI2 * this.cycle) * 0.15f);
+                this.bubbleEmitTimer.update(delta);
+                this.bubbleEmitTimer.isReady();
+            }
+        }
+        super.update(delta);
+    }
+
+    @Override
+    public void tick (World world, float delta) {
+        super.tick(world, delta);
         if (this.moveTimer != null && !this.moveTimer.isReady()) {
             //抛钩移动
             this.throwMovement(delta);
@@ -70,15 +86,6 @@ public class EntityFishingHook extends Entity<EntityFishingHook> {
             }
         }else {
             setOnGround(true);
-            if (this.cs != null && this.cs.getBlock(getX(), getY()) instanceof BlockWater) {
-                //只有鱼钩在水中才上下漂浮和产生气泡粒子
-                this.cycle += delta / 2;
-                if (this.cycle > 1f) this.cycle -= 1f;
-                this.positionOffset.set(0, MathUtils.sin(MathUtils.PI2 * this.cycle) * 0.15f);
-                //鱼钩在水中产生气泡粒子
-                this.bubbleEmitTimer.update(delta);
-                this.bubbleEmitTimer.isReady();
-            }
         }
         //在收杆返回途中
         if (this.isReturning) {
@@ -93,7 +100,6 @@ public class EntityFishingHook extends Entity<EntityFishingHook> {
             }
         }
 
-        super.update(delta);
     }
 
     /**

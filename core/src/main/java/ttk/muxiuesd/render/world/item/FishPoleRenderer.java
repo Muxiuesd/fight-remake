@@ -113,12 +113,12 @@ public class FishPoleRenderer implements ItemRenderer<ItemFishPole> {
         float rotation = MathUtils.atan2Deg360(direction.getY(), direction.getX());
         //绘制鱼线
         LivingEntity<?> hookOwner = hook.getOwner();
-        Vector2 ownerPos = hookOwner.getCenterPos();
+        Vector2 ownerPos = new Vector2(hookOwner.getRenderX(), hookOwner.getRenderY());
         float xOffset = hookOwner.getWidth() * 1.314f * MathUtils.cosDeg(rotation);
         float yOffset = hookOwner.getHeight()* 1.314f * MathUtils.sinDeg(rotation);
         ownerPos.add(xOffset, yOffset);
 
-        Vector2 hookPos = hook.getCenterPos();
+        Vector2 hookPos = new Vector2(hook.getRenderX(), hook.getRenderY());
         //让鱼线绘制在钩子上方
         hookPos.add(0, hook.getHeight() / 2f - 0.07f + hook.getPositionOffset().y);
         //控制鱼线绘制方向

@@ -1,6 +1,7 @@
 package ttk.muxiuesd.world.entity.abs;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Disposable;
 import game.muxiuesd.bedrockcore.app.interfaces.Updateable;
@@ -8,6 +9,7 @@ import game.muxiuesd.bedrockcore.app.interfaces.audio.SpatialAudio;
 import game.muxiuesd.bedrockcore.math.Vec2;
 import game.muxiuesd.bedrockcore.serialization.Codec;
 import ttk.muxiuesd.Fight;
+import ttk.muxiuesd.FightCore;
 import ttk.muxiuesd.audio.AudioHolder;
 import ttk.muxiuesd.data.JsonPropertiesMap;
 import ttk.muxiuesd.data.abs.PropertiesDataMap;
@@ -58,6 +60,7 @@ public abstract class Entity<T extends Entity<T>>
 
     /// 以下都是实体的基础数据（物理参数、渲染参数等）
     private float x, y;                     //实体的世界坐标
+    private float prevX, prevY;             //上一个逻辑tick结束时的世界坐标（渲染插值用）
     private float velX, velY;               //实体的运动速度矢量
     private float accelX, accelY;           //实体的加速度（本帧，结算后清零）
     private float width, height;            //实体的宽高（世界渲染）
@@ -186,6 +189,30 @@ public abstract class Entity<T extends Entity<T>>
         this.y = y;
         this.updateHitboxCenterPos(x, y);
         return (T) this;
+    }
+
+    /**
+     * 同步上一个tick的位置（在每个逻辑tick开始模拟前调用）
+     * <p>
+     * 渲染时用 prev -> 当前坐标按剩余tick时间插值，消除固定tick与渲染帧率不一致造成的抖动
+     * */
+    public void syncPrevPosition () {
+        this.prevX = this.x;
+        this.prevY = this.y;
+    }
+
+    /**
+     * 用于渲染的插值X坐标
+     * */
+    public float getRenderX () {
+        return MathUtils.lerp(this.prevX, this.x, FightCore.getInstance().getTickClock().getAlpha());
+    }
+
+    /**
+     * 用于渲染的插值Y坐标
+     * */
+    public float getRenderY () {
+        return MathUtils.lerp(this.prevY, this.y, FightCore.getInstance().getTickClock().getAlpha());
     }
 
     public T setSize (Vector2 size) {

@@ -1,9 +1,20 @@
 package ttk.muxiuesd.key;
 
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.math.Vector2;
+import game.muxiuesd.bedrockcore.util.CameraUtil;
+import game.muxiuesd.bedrockcore.util.CoordinateUtil;
+import ttk.muxiuesd.render.camera.PlayerCamera;
+
 import java.util.HashMap;
 
 /**
  * 按键映射（按键行为绑定）
+ * <p>
+ * 输入的时间语义都在这里：每帧渲染开始前调用 {@link #sample()} 采样一次全部绑定
+ * 与鼠标世界坐标；每个 tick 开始时调用 {@link #beginTick()} 把采样期间挂起的
+ * "刚按下"边沿交给这个 tick，tick 结束后 {@link #endTick()}。UI/菜单等帧阶段
+ * 的 {@link KeyBinding#wasJustPressed()} 读到的则是当前帧的边沿。
  * TODO 解决按键冲突、一个按键多个绑定
  * */
 public class InputBinding {
@@ -12,6 +23,10 @@ public class InputBinding {
 
     private static final HashMap<Integer, KeyBinding> keyToBinding = new HashMap<>();
     private static final HashMap<Integer, KeyBinding> buttonToBinding = new HashMap<>();
+
+    private static boolean ticking = false;
+    private static final Vector2 mouseWorldPosition = new Vector2();
+    private static final Vector2 mouseWindowPosition = new Vector2();
 
     /**
      * 注册按键定义的行为
@@ -73,12 +88,80 @@ public class InputBinding {
     }
 
     /**
-     * 更新鼠标按键状态
+     * 每帧渲染循环开头采样一次输入：全部绑定的按住状态/刚按下边沿，以及鼠标世界坐标。
+     * 在 tick 开始前调用，保证 tick 读到的是离它最近的输入
      * */
-    public static void updateButtonState(int buttonCode, boolean pressed) {
-        if (!buttonToBinding.containsKey(buttonCode)) return;
+    public static void sample () {
+        for (KeyBinding keyBinding : keyBindingMap.values()) {
+            sampleKeyboard(keyBinding);
+        }
+        for (KeyBinding keyBinding : buttonBindingMap.values()) {
+            sampleMouse(keyBinding);
+        }
+        mouseWorldPosition.set(CameraUtil.getMousePosForCamera(PlayerCamera.INSTANCE.getCamera()));
+        mouseWindowPosition.set(CoordinateUtil.axeTransfer(Gdx.input.getX(), Gdx.input.getY()));
+    }
 
-        KeyBinding keyBinding = buttonToBinding.get(buttonCode);
-        keyBinding.setPressed(pressed);
+    private static void sampleKeyboard (KeyBinding keyBinding) {
+        int code = keyBinding.getKeyCode();
+        keyBinding.sample(Gdx.input.isKeyPressed(code), Gdx.input.isKeyJustPressed(code));
+    }
+
+    private static void sampleMouse (KeyBinding keyBinding) {
+        int code = keyBinding.getKeyCode();
+        keyBinding.sample(Gdx.input.isButtonPressed(code), Gdx.input.isButtonJustPressed(code));
+    }
+
+    /**
+     * 一个 tick 开始：所有绑定取走此前挂起的按下边沿
+     * */
+    public static void beginTick () {
+        ticking = true;
+        for (KeyBinding keyBinding : keyBindingMap.values()) {
+            keyBinding.beginTick();
+        }
+        for (KeyBinding keyBinding : buttonBindingMap.values()) {
+            keyBinding.beginTick();
+        }
+    }
+
+    /**
+     * 一个 tick 结束：恢复帧阶段语义（UI/菜单的查询用当前帧边沿）
+     * */
+    public static void endTick () {
+        ticking = false;
+    }
+
+    public static boolean isTicking () {
+        return ticking;
+    }
+
+    /**
+     * 清空输入状态与鼠标采样（切场景时调用）
+     * */
+    public static void reset () {
+        ticking = false;
+        for (KeyBinding keyBinding : keyBindingMap.values()) {
+            keyBinding.reset();
+        }
+        for (KeyBinding keyBinding : buttonBindingMap.values()) {
+            keyBinding.reset();
+        }
+        mouseWorldPosition.setZero();
+        mouseWindowPosition.setZero();
+    }
+
+    /**
+     * 最近一次采样时的鼠标世界坐标（供 tick 逻辑使用）
+     * */
+    public static Vector2 getMouseWorldPosition () {
+        return new Vector2(mouseWorldPosition);
+    }
+
+    /**
+     * 最近一次采样时的鼠标窗口坐标（相对窗口中心，供朝向等逻辑使用）
+     * */
+    public static Vector2 getMouseWindowPosition () {
+        return new Vector2(mouseWindowPosition);
     }
 }

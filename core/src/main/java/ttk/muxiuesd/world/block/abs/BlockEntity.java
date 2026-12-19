@@ -161,14 +161,14 @@ public abstract class BlockEntity implements Updateable, Tickable, ICatData {
     }
 
     /**
-     * 方块实体每帧更新逻辑
+     * 方块实体每帧（表现层/IO）更新，模拟逻辑放 tick
      * */
     @Override
     public void update (float delta) {
     }
 
     /**
-     * 方块实体每tick的更新逻辑
+     * 方块实体每 tick 的模拟逻辑，delta 恒为固定 tickSpan
      * */
     @Override
     public void tick (World world, float delta) {

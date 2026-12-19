@@ -1,9 +1,12 @@
 package ttk.muxiuesd.key;
 
-import com.badlogic.gdx.Gdx;
-
 /**
  * 按键绑定，键盘或鼠标的按键
+ * <p>
+ * 输入由 {@link InputBinding} 每帧采样一次，tick 开始时把边沿移交给下一个 tick。
+ * {@link #wasPressed()} 返回最近一次采样的按住状态；
+ * {@link #wasJustPressed()} 在 tick 内回答"是否有一次按下属于这个 tick"，
+ * 在帧阶段（UI、菜单、表现层）回答"这一帧是否刚按下"，与 libGDX 的帧语义一致。
  * */
 public class KeyBinding {
     public enum Type{
@@ -16,7 +19,14 @@ public class KeyBinding {
     private Type type;
     private int keyCode;
 
+    /// 最近一次采样到的按住状态
     private boolean pressed = false;
+    /// 当前帧的刚按下边沿（帧阶段查询用）
+    private boolean justPressedFrame = false;
+    /// 已采样到、尚未交给任何 tick 的按下边沿
+    private boolean justPressedPending = false;
+    /// 当前 tick 的按下边沿
+    private boolean justPressedTick = false;
 
     public KeyBinding (String id, String name, Type type, int keyCode) {
         this.id = id;
@@ -40,20 +50,39 @@ public class KeyBinding {
     }
 
     /**
-     * 按下按键
+     * 按键是否处于按住状态（最近一次采样的结果）
      * */
     public boolean wasPressed() {
-        if (this.type == Type.Keyboard) return Gdx.input.isKeyPressed(this.keyCode);
-        return Gdx.input.isButtonPressed(this.keyCode);
+        return this.pressed;
     }
 
-    public void setPressed(boolean pressed) {
-        this.pressed = pressed;
-    }
-
+    /**
+     * 按键是否刚被按下：tick 内为本 tick 的边沿，帧阶段为这一帧的边沿。
+     * 读取不消费，同一 tick / 同一帧内的多个查询者看到同一个结果
+     * */
     public boolean wasJustPressed() {
-        if (this.type == Type.Keyboard) return Gdx.input.isKeyJustPressed(this.keyCode);
-        return Gdx.input.isButtonJustPressed(this.keyCode);
+        return InputBinding.isTicking() ? this.justPressedTick : this.justPressedFrame;
+    }
+
+    /// 每帧采样一次：更新按住状态与帧边沿，并把新边沿挂起到下一个 tick
+    void sample (boolean pressed, boolean justPressed) {
+        this.pressed = pressed;
+        this.justPressedFrame = justPressed;
+        if (justPressed) this.justPressedPending = true;
+    }
+
+    /// 一个 tick 开始：取走此前挂起的边沿，供本 tick 的所有查询者使用
+    void beginTick () {
+        this.justPressedTick = this.justPressedPending;
+        this.justPressedPending = false;
+    }
+
+    /// 切场景时清空全部状态
+    void reset () {
+        this.pressed = false;
+        this.justPressedFrame = false;
+        this.justPressedPending = false;
+        this.justPressedTick = false;
     }
 
     public Type getType () {
