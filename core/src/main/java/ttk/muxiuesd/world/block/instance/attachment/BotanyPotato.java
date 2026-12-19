@@ -1,6 +1,5 @@
 package ttk.muxiuesd.world.block.instance.attachment;
 
-import com.badlogic.gdx.math.MathUtils;
 import ttk.muxiuesd.registry.Sounds;
 import ttk.muxiuesd.system.TimeSystem;
 import ttk.muxiuesd.world.World;
@@ -16,6 +15,12 @@ public class BotanyPotato extends Botany {
      * 生长阶段贴图有4张（stage_0 ~ stage_3），所以上限是3
      * */
     public static final int MAX_GROW_LEVEL = 3;
+    /**
+     * 每秒生长的概率（现实时间，与 TPS 无关）
+     * <p>
+     * 等价于原来 20 TPS 下每 tick 0.001 的概率，期望每级约 50 秒
+     * */
+    public static final float GROW_CHANCE_PER_SECOND = 0.02f;
 
     public BotanyPotato () {
         super(createProperty().setSounds(Sounds.CROP));
@@ -23,13 +28,10 @@ public class BotanyPotato extends Botany {
 
     @Override
     public void tick (World world, float delta) {
-        //长到上限就跳过
-        if (isFullyGrown()) return;
-
         TimeSystem timeSystem = world.getSystem(TimeSystem.class);
         //植物需要在白天生长
-        if (timeSystem.isDay() && MathUtils.random() > 0.999f) {
-            growLevelIncrease(1);
+        if (timeSystem.isDay()) {
+            this.tryGrowByTime(delta, GROW_CHANCE_PER_SECOND);
         }
     }
 

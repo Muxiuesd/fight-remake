@@ -6,12 +6,10 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import game.muxiuesd.bedrockcore.serialization.Codec;
 import game.muxiuesd.bedrockcore.serialization.Codecable;
+import game.muxiuesd.bedrockcore.util.Log;
 import ttk.muxiuesd.interfaces.Inventory;
 import ttk.muxiuesd.key.KeyBindings;
-import ttk.muxiuesd.registry.BlockEntities;
-import ttk.muxiuesd.registry.Fuels;
-import ttk.muxiuesd.registry.FurnaceRecipes;
-import ttk.muxiuesd.registry.Sounds;
+import ttk.muxiuesd.registry.*;
 import ttk.muxiuesd.serialization.codecs.builders.BlockEntityCodecBuilder;
 import ttk.muxiuesd.system.LightSystem;
 import ttk.muxiuesd.system.ParticleSystem;
@@ -21,14 +19,13 @@ import ttk.muxiuesd.world.block.BlockPos;
 import ttk.muxiuesd.world.block.InteractResult;
 import ttk.muxiuesd.world.block.abs.BlockEntity;
 import ttk.muxiuesd.world.block.instance.BlockFurnace;
-import ttk.muxiuesd.world.cat.CatInt;
+import ttk.muxiuesd.world.cat.CatFloat;
 import ttk.muxiuesd.world.cat.CatsHolder;
 import ttk.muxiuesd.world.entity.Backpack;
 import ttk.muxiuesd.world.entity.abs.LivingEntity;
 import ttk.muxiuesd.world.interact.InteractSlot;
 import ttk.muxiuesd.world.item.ItemStack;
 import ttk.muxiuesd.world.light.PointLight;
-import ttk.muxiuesd.registry.ParticleEmitters;
 
 /**
  * 熔炉
@@ -41,9 +38,13 @@ public class BlockEntityFurnace extends BlockEntity implements Codecable<BlockEn
 
     /** 粒子掷骰的间隔，原本每 tick（1/20 秒）掷一次，挪到 update 后靠它限流 */
     private static final float PARTICLE_SPAN = 0.05f;
+    /** 一次烧炼需要的时间（秒） */
+    private static final float SMELT_SECONDS = 3f;
+    /** 浮点累加的完成判定容差 */
+    private static final float SMELT_DONE_EPSILON = 0.0001f;
 
-    private int curEnergy = 0;  //能量，每tick减1
-    private int curTick = 0;
+    private float curEnergy = 0f;    //剩余能量，单位：秒（现实时间）
+    private float curCookTime = 0f;  //当前烧炼进度，单位：秒（现实时间）
     private InteractSlot inputInteractSlot;
     private InteractSlot outputInteractSlot;
     private InteractSlot fuelInteractSlot;
@@ -65,15 +66,15 @@ public class BlockEntityFurnace extends BlockEntity implements Codecable<BlockEn
     @Override
     public void writeCatData (CatsHolder holder) {
         super.writeCatData(holder);
-        holder.put("curEnergy", new CatInt(this.curEnergy));
-        holder.put("curTick", new CatInt(this.curTick));
+        holder.put("energy", new CatFloat(this.curEnergy));
+        holder.put("cookTime", new CatFloat(this.curCookTime));
     }
 
     @Override
     public void readCatData (CatsHolder holder) {
         super.readCatData(holder);
-        this.curEnergy = holder.getInt("curEnergy", 0);
-        this.curTick = holder.getInt("curTick", 0);
+        this.curEnergy = holder.getFloat("energy", 0f);
+        this.curCookTime = holder.getFloat("cookTime", 0f);
     }
 
 
@@ -84,7 +85,7 @@ public class BlockEntityFurnace extends BlockEntity implements Codecable<BlockEn
         InteractSlot interactSlot = getSlot(interactGridPos);
         //没碰到任何槽位
         if (interactSlot == null) return InteractResult.FAILURE;
-        System.out.println("交互槽位：" + interactSlot.getIndex());
+        Log.print(this, "交互槽位：" + interactSlot.getIndex());
         //输出槽位不能放物品进来
         if (interactSlot == this.outputInteractSlot) return InteractResult.FAILURE;
 
@@ -179,29 +180,32 @@ public class BlockEntityFurnace extends BlockEntity implements Codecable<BlockEn
             }
             //到这里就是输出槽位没东西或者与配方结果相同且数量没有达到上限
             //检查能量值
-            if (this.curEnergy == 0) {
+            if (this.curEnergy <= 0f) {
                 //没有燃料则跳过
                 if (fuelStack.isVoid()) return;
-                int energy = Fuels.get(fuelStack.getItem());
-                if (energy == 0) {
+                float energy = Fuels.get(fuelStack.getItem());
+                if (energy <= 0f) {
                     //能量没有增加成功，也直接跳过
                     return;
                 }
-                //消耗物品增加能量值
+                //消耗物品增加能量值（秒）
                 fuelStack.amountFastDecrease();
                 this.curEnergy += energy;
             }
             //到这里就是可以开始工作了
-            if (this.curTick < 60) {
-                //烧炼进行时
-                this.curTick++;
-                this.curEnergy--;
+            //本 tick 能烧的时长：不超过剩余能量，也不超过本次烧炼还差的进度
+            float needed = Math.max(0f, SMELT_SECONDS - this.curCookTime);
+            float burn = Math.min(delta, Math.min(this.curEnergy, needed));
+            if (burn > 0f) {
+                //烧炼进行时（按秒推进，与 tick 率无关）
+                this.curEnergy -= burn;
+                this.curCookTime += burn;
                 this.setWorking(true);
-
-            }else {
+            }
+            if (this.curCookTime >= SMELT_SECONDS - SMELT_DONE_EPSILON) {
                 //到这里就是一次烧炼完成
                 //产出
-                this.curTick = 0;
+                this.curCookTime = 0f;
                 inputStack.amountFastDecrease();
 
                 if (outputStack.isVoid()) {
@@ -215,9 +219,10 @@ public class BlockEntityFurnace extends BlockEntity implements Codecable<BlockEn
             inventory.clear();
         }else {
             //输入槽位没物品时
-            if (this.curEnergy > 0) {
+            if (this.curEnergy > 0f) {
                 this.setWorking(true);
-                this.curEnergy--;
+                //剩余燃料继续按秒烧完
+                this.curEnergy = Math.max(0f, this.curEnergy - delta);
             } else {
                 this.setWorking(false);
             }
@@ -255,12 +260,12 @@ public class BlockEntityFurnace extends BlockEntity implements Codecable<BlockEn
         }
     }
 
-    public int getCurTick () {
-        return this.curTick;
+    public float getCurCookTime () {
+        return this.curCookTime;
     }
 
-    public void setCurTick (int curTick) {
-        this.curTick = curTick;
+    public void setCurCookTime (float curCookTime) {
+        this.curCookTime = curCookTime;
     }
 
     public int getInputSlotIndex () {
@@ -285,11 +290,11 @@ public class BlockEntityFurnace extends BlockEntity implements Codecable<BlockEn
         furnace.setWorking(working);
     }
 
-    public int getCurEnergy () {
+    public float getCurEnergy () {
         return curEnergy;
     }
 
-    public BlockEntityFurnace setCurEnergy (int curEnergy) {
+    public BlockEntityFurnace setCurEnergy (float curEnergy) {
         this.curEnergy = curEnergy;
         return this;
     }
