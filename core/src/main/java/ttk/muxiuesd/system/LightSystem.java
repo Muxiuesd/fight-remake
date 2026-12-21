@@ -27,9 +27,12 @@ public class LightSystem extends WorldSystem implements IWorldParticleRender {
     private TimeSystem timeSystem;
     private final Resource<TextureRegion> lightResource;
 
-    private Color DAY_COLOR = new Color(1.0f, 0.98f, 0.9f, 1f);    // 浅黄色（白天）
-    private Color NIGHT_COLOR = new Color(0.04f, 0.06f, 0.12f, 1f);  // 深蓝色（夜晚）
-    private Color DUSK_COLOR = new Color(0.8f, 0.4f, 0.2f, 1f);    // 黄昏橙红色
+    private static final Color DAY_COLOR = new Color(1.0f, 0.98f, 0.9f, 1f);    // 浅黄色（白天）
+    private static final Color NIGHT_COLOR = new Color(0.04f, 0.06f, 0.12f, 1f);  // 深蓝色（夜晚）
+    private static final Color DUSK_COLOR = new Color(0.82f, 0.42f, 0.2f, 1f);    // 黄昏橙红色
+    private static final Color DAWN_INDIGO_COLOR = new Color(0.12f, 0.15f, 0.3f, 1f); // 清晨靛蓝微光
+    private static final Color DAWN_ROSE_COLOR = new Color(0.72f, 0.48f, 0.42f, 1f);   // 清晨粉橘朝霞
+    private final Color ambientColor = new Color();
     private FightHackLightEngine lightEngine;
     private HackLight[] lights;
 
@@ -97,20 +100,58 @@ public class LightSystem extends WorldSystem implements IWorldParticleRender {
      * 处理光照，必须在GUI渲染之前调用
      * */
     public void afterProcess() {
-        float time = this.timeSystem.getGameTime() / 24f;
-        float timeCurve = MathUtils.sin(time * 3.14159265f * 2.0f) * 0.5f + 0.5f;
-        // 混合昼夜颜色
-        Color lightColor = NIGHT_COLOR.cpy().lerp(DAY_COLOR, timeCurve);
-        // 添加黄昏过渡
-        if (timeCurve > 0.4f && timeCurve < 0.6f) {
-            float duskFactor = Math.abs(timeCurve - 0.5f) * 10.0f;
-            lightColor.lerp(DUSK_COLOR, 1.0f - duskFactor);
-        }
-        this.lightEngine.setAmbientLightColor(lightColor);
+        this.updateAmbientColor();
+        this.lightEngine.setAmbientLightColor(this.ambientColor);
         this.lightEngine.draw(PlayerCamera.INSTANCE.getCamera().combined);
         for (HackLight light : lights) {
             light.setScale(0);
         }
         this.lightSize = 0;
+    }
+
+    /**
+     * 按当前时段与时段内进度计算环境色（世界整体乘色）
+     * */
+    private void updateAmbientColor() {
+        float progress = this.timeSystem.getPhaseProgress();
+        switch (this.timeSystem.getPhase()) {
+            case DAY:
+                this.ambientColor.set(DAY_COLOR);
+                break;
+            case DUSK:
+                // 前一半：白天 → 橙红晚霞；后一半：橙红晚霞 → 夜晚
+                if (progress < 0.5f) {
+                    this.lerpSmooth(DAY_COLOR, DUSK_COLOR, progress * 2f);
+                } else {
+                    this.lerpSmooth(DUSK_COLOR, NIGHT_COLOR, (progress - 0.5f) * 2f);
+                }
+                break;
+            case NIGHT:
+                this.ambientColor.set(NIGHT_COLOR);
+                break;
+            case DAWN:
+                // 夜晚 → 靛蓝微光 → 粉橘朝霞 → 白天
+                if (progress < 1f / 3f) {
+                    this.lerpSmooth(NIGHT_COLOR, DAWN_INDIGO_COLOR, progress * 3f);
+                } else if (progress < 2f / 3f) {
+                    this.lerpSmooth(DAWN_INDIGO_COLOR, DAWN_ROSE_COLOR, (progress - 1f / 3f) * 3f);
+                } else {
+                    this.lerpSmooth(DAWN_ROSE_COLOR, DAY_COLOR, (progress - 2f / 3f) * 3f);
+                }
+                break;
+        }
+    }
+
+    /**
+     * 按 smoothstep 曲线在两个颜色间平滑插值，结果写入 ambientColor
+     * */
+    private void lerpSmooth(Color from, Color to, float u) {
+        float t = MathUtils.clamp(u, 0f, 1f);
+        float s = t * t * (3f - 2f * t);
+        this.ambientColor.set(
+            from.r + (to.r - from.r) * s,
+            from.g + (to.g - from.g) * s,
+            from.b + (to.b - from.b) * s,
+            1f);
     }
 }

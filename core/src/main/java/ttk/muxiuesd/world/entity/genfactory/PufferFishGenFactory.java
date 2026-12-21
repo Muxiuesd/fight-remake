@@ -16,7 +16,7 @@ import ttk.muxiuesd.world.entity.creature.PufferFish;
 public class PufferFishGenFactory implements CreatureGenFactory<PufferFish> {
     public static final int ONCE_MAX_GAN = 3;
     /** 每次生成的间隔（现实秒） */
-    public static final float GEN_INTERVAL = 5f;
+    public static final float GEN_INTERVAL = 60f;
 
     @Override
     public float getGenInterval () {

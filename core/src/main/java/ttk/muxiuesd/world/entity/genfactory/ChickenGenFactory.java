@@ -16,7 +16,7 @@ import ttk.muxiuesd.world.entity.creature.Chicken;
 public class ChickenGenFactory implements CreatureGenFactory<Chicken> {
     public static final int ONCE_MAX_GEN = 3;
     /** 每次生成的间隔（现实秒） */
-    public static final float GEN_INTERVAL = 30f;
+    public static final float GEN_INTERVAL = 50f;
 
     @Override
     public float getGenInterval () {

@@ -23,7 +23,22 @@ import ttk.muxiuesd.world.World;
 public class TimeSystem extends WorldSystem implements Tickable {
     public static final Info<Float> GAME_TIME = Info.create("game_time", 0f);
 
-    public static final float REAL_SECOND_TO_GAME_MINUTE = 10f; // 游戏时间参数（1秒现实=10分钟游戏时间）
+    public static final float REAL_SECOND_TO_GAME_MINUTE = 1.2f; // 游戏时间参数（1秒现实=1.2分钟游戏时间，现实20分钟=游戏内一天）
+
+    // 一天四时段的分界（游戏小时，左闭右开）：白天 8 分钟、黄昏 2 分钟、夜晚 8 分钟、清晨 2 分钟
+    public static final float DAY_END = 9.6f;     // 00:00 起 8 现实分钟
+    public static final float DUSK_END = 12f;     // 黄昏 2 现实分钟
+    public static final float NIGHT_END = 21.6f;  // 夜晚 8 现实分钟，之后 2 现实分钟为清晨，末尾回绕到 0 点
+
+    /**
+     * 一天中的时段，按时间先后顺序：白天 → 黄昏 → 夜晚 → 清晨（之后回绕到白天）
+     * */
+    public enum DayPhase {
+        DAY,
+        DUSK,
+        NIGHT,
+        DAWN
+    }
 
     private float gameTime = 0f;    //游戏内的时间
 
@@ -110,15 +125,47 @@ public class TimeSystem extends WorldSystem implements Tickable {
         return this.gameTime;
     }
 
+    /**
+     * 获取当前时段，区间均为左闭右开（gameTime 已保证在 [0, 24) 内）
+     * */
+    public DayPhase getPhase () {
+        if (this.gameTime < DAY_END) return DayPhase.DAY;
+        if (this.gameTime < DUSK_END) return DayPhase.DUSK;
+        if (this.gameTime < NIGHT_END) return DayPhase.NIGHT;
+        return DayPhase.DAWN;
+    }
+
+    /**
+     * 当前时段内的进度，范围 [0, 1)
+     * */
+    public float getPhaseProgress () {
+        switch (this.getPhase()) {
+            case DAY:
+                return this.gameTime / DAY_END;
+            case DUSK:
+                return (this.gameTime - DAY_END) / (DUSK_END - DAY_END);
+            case NIGHT:
+                return (this.gameTime - DUSK_END) / (NIGHT_END - DUSK_END);
+            case DAWN:
+                return (this.gameTime - NIGHT_END) / (24f - NIGHT_END);
+            default:
+                return 0f;
+        }
+    }
+
     public boolean isDay () {
-        return this.gameTime > 0 && this.gameTime <= 9.6;
+        return this.getPhase() == DayPhase.DAY;
     }
 
     public boolean isDusk () {
-        return this.gameTime > 9.6 && this.gameTime <= 14.4;
+        return this.getPhase() == DayPhase.DUSK;
     }
 
     public boolean isNight () {
-        return this.gameTime > 14.4 && this.gameTime <= 24;
+        return this.getPhase() == DayPhase.NIGHT;
+    }
+
+    public boolean isDawn () {
+        return this.getPhase() == DayPhase.DAWN;
     }
 }

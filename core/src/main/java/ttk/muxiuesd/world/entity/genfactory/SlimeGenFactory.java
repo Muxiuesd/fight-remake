@@ -14,7 +14,7 @@ import ttk.muxiuesd.world.entity.enemy.Slime;
  */
 public class SlimeGenFactory implements EnemyGenFactory<Slime> {
     /** 每次生成的间隔（现实秒） */
-    public static final float GEN_INTERVAL = 8f;
+    public static final float GEN_INTERVAL = 40f;
 
     @Override
     public float getGenInterval () {
