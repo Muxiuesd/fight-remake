@@ -52,12 +52,13 @@ public class FightCore extends GameCore {
     /**
      * 固定节拍时钟：TPS、每 tick 的固定间隔、这一帧该跑几步逻辑帧都由它决定
      * */
-    private final FixedTickClock tickClock = new FixedTickClock();
+    private FixedTickClock tickClock;
     private Screen lastScreen;
 
     @Override
     public void create() {
         this.coreInit();
+        this.tickClock = new FixedTickClock(Fight.TARGET_TPS.getValue());
 
         this.guiRenderProcessor = new GUIRenderProcessor(
             GUICamera.INSTANCE.getCamera(),
@@ -80,7 +81,7 @@ public class FightCore extends GameCore {
         //延迟初始化游戏底层系统
         GameSystemManager.getInstance().initAllSystems();
 
-        //setScreen(this.mainGameScreen);
+        //最开始展现的是开始菜单屏幕界面
         setScreen(this.startMenuScreen);
     }
 
@@ -89,7 +90,6 @@ public class FightCore extends GameCore {
         Fonts.init();
         FI18N.init();
         EventTypes.init();
-        //RegistrantGroup.init();
 
         //初始化着色器调度器
         ShaderScheduler.init();
