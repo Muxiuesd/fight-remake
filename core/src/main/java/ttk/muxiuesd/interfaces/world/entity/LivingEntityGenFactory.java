@@ -1,32 +1,41 @@
 package ttk.muxiuesd.interfaces.world.entity;
 
+import ttk.muxiuesd.system.ChunkSystem;
 import ttk.muxiuesd.world.World;
+import ttk.muxiuesd.world.block.abs.Block;
 import ttk.muxiuesd.world.entity.abs.LivingEntity;
-import ttk.muxiuesd.world.entity.pathfinding.WalkAbility;
 
 /**
  * 最基础的活体实体工厂
- * */
+ * <p>
+ * 工厂负责：生成间隔、生成数量、实体属性、候选位置/队形、环境规则。
+ * 工厂只创建并配置实体，不把实体加入系统，也不做墙体/实体的通用碰撞过滤
+ */
 public interface LivingEntityGenFactory<T extends LivingEntity<?>> extends EntityGenFactory<T> {
     /**
-     * 生成实体的方法，只管实体的生成，不管添加（添加操作在实体生成系统里自动完成）
-     * */
+     * 该工厂两次生成之间的间隔，单位现实秒，必须大于 0
+     * <p>
+     * 由对应的生成系统为每个工厂单独计时
+     */
+    float getGenInterval ();
+
+    /**
+     * 创建本次生成的全部实体并设置好属性、尺寸/碰撞箱与候选位置
+     * <p>
+     * 只负责创建与配置，添加操作由生成系统统一完成
+     */
     T[] create (World world, float genX, float genY);
 
     /**
-     * 检查某个位置是否适合生成这种实体
+     * 环境规则：只判断该位置的环境是否适合该工厂生成（陆地/水体等）
      * <p>
-     * 默认规则：区块已加载、该格没有墙体、方块可行走（水等不可走方块默认不允许生成），
-     * 并按 1×1 的默认实体碰撞箱做膨胀检查（周围格无墙）。
-     * 需要特殊环境的实体（如河豚需要在水里）或不同碰撞箱大小的实体应覆写此方法。
-     * @return 位置合法返回 true
-     * */
+     * 默认规则：区块已加载且中心格方块可行走（陆地）。
+     * 不检查墙体碰撞箱与实体碰撞，这些通用过滤由生成系统统一处理
+     */
     default boolean isValidGenPos (World world, float genX, float genY) {
-        return WalkAbility.canStand(
-            world.getSystem(ttk.muxiuesd.system.ChunkSystem.class),
-            genX, genY,
-            0.5f,   //默认按 1×1 实体碰撞箱检查（宽高各 1，半径 0.5）
-            false   //默认实体不可游泳
-        );
+        ChunkSystem cs = world.getSystem(ChunkSystem.class);
+        if (cs.getChunk(genX, genY) == null) return false;
+        Block block = cs.getBlock(genX, genY);
+        return block != null && block.getProperty().isWalkable();
     }
 }

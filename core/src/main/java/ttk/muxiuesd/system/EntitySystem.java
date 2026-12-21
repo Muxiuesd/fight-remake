@@ -713,6 +713,15 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
     }
 
     /**
+     * 获取等待在下一个 tick 加入的实体（延迟添加队列）
+     * <p>
+     * 生成系统落位避让时需要看到本 tick 已入队、但还没真正加入 entities 的实体
+     * */
+    public Array<Entity<?>> getPendingAddEntities () {
+        return this._delayAdd;
+    }
+
+    /**
      * 获取不活跃的实体
      * */
     public Array<Entity<?>> getIncationEntity () {
