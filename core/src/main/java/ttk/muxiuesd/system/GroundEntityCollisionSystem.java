@@ -4,16 +4,11 @@ import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Array;
 import ttk.muxiuesd.interfaces.Tickable;
-import ttk.muxiuesd.registry.EntityTypes;
 import ttk.muxiuesd.system.abs.WorldSystem;
 import ttk.muxiuesd.util.ChunkPosition;
 import ttk.muxiuesd.world.World;
 import ttk.muxiuesd.world.chunk.Chunk;
-import ttk.muxiuesd.world.entity.ItemEntity;
-import ttk.muxiuesd.world.entity.abs.Enemy;
 import ttk.muxiuesd.world.entity.abs.Entity;
-import ttk.muxiuesd.world.entity.abs.LivingEntity;
-import ttk.muxiuesd.world.entity.player.Player;
 import ttk.muxiuesd.world.hitbox.Hitbox;
 import ttk.muxiuesd.world.hitbox.RectHitbox;
 import ttk.muxiuesd.world.wall.Wall;
@@ -65,75 +60,64 @@ public class GroundEntityCollisionSystem extends WorldSystem implements Tickable
         // 实体间软碰撞：重叠时向最小分离轴方向写入推开加速度
         this.applyPushForces();
 
-        // 敌方实体与墙体的碰撞
-        Array<Enemy<?>> enemies = es.getEnemyEntity();
-        for (Enemy<?> enemy : enemies) {
-            if (es.getIncationEntity().contains(enemy, true)) continue;
-            this.checkEntityWithWallCollisions(enemy, delta);
-        }
-
-        // 生物实体与墙体的碰撞
-        Array<LivingEntity<?>> creatures = es.getEntityArray(EntityTypes.CREATURE);
-        for (LivingEntity<?> creature : creatures) {
-            if (es.getIncationEntity().contains(creature, true)) continue;
-            this.checkEntityWithWallCollisions(creature, delta);
-        }
-
-        // 物品实体与墙体的碰撞
-        Array<ItemEntity> items = es.getEntityArray(EntityTypes.ITEM_ENTITY);
-        for (ItemEntity item : items) {
-            if (es.getIncationEntity().contains(item, true)) continue;
-            this.checkEntityWithWallCollisions(item, delta);
-        }
-
-        // 玩家实体与墙体的碰撞
-        Player player = es.getPlayer();
-        if (player != null && !es.getIncationEntity().contains(player, true)) {
-            this.checkEntityWithWallCollisions(player, delta);
+        // 统一墙体碰撞与位移：所有活跃且持有碰撞箱的实体都进入流程，不按实体类型分类
+        for (Entity<?> entity : es.getUpdatableEntity()) {
+            if (!entity.hasHitbox()) continue;
+            this.checkEntityWithWallCollisions(entity, delta);
         }
     }
 
     /**
      * 实体间软碰撞：hitbox 允许重叠，但重叠时会产生加速度沿最小分离轴方向推开双方
      * <p>
-     * 参与推挤的实体：敌人、生物、玩家（物品小而多，不参与，避免抖动）。
+     * 参与推挤的实体：活跃、持有碰撞箱且允许被推挤的实体（物品/子弹/鱼钩不参与推挤）。
      * 推开加速度累加进实体唯一的加速度字段，大小与重叠量成正比，上限为
      * {@link #MAX_PUSH_ACCELERATION}；在 EntitySystem 结算之后写入，所以下一 tick 结算时生效
      */
     private void applyPushForces () {
         Array<Entity<?>> participants = this.pushParticipants;
         participants.clear();
-        for (Enemy<?> enemy : es.getEnemyEntity()) {
-            //只有活跃实体参与推挤；失活实体保持冻结
-            if (!es.getIncationEntity().contains(enemy, true)) participants.add(enemy);
-        }
-        for (LivingEntity<?> creature : es.getEntityArray(EntityTypes.CREATURE)) {
-            if (!es.getIncationEntity().contains(creature, true)) participants.add(creature);
-        }
-        Player player = es.getPlayer();
-        if (player != null && !es.getIncationEntity().contains(player, true)) {
-            participants.add(player);
+        for (Entity<?> entity : es.getUpdatableEntity()) {
+            if (entity.hasHitbox() && entity.canBePushed()) {
+                participants.add(entity);
+            }
         }
 
         for (int i = 0; i < participants.size; i++) {
             Entity<?> a = participants.get(i);
             for (int j = i + 1; j < participants.size; j++) {
                 Entity<?> b = participants.get(j);
-                //快速距离检查（实体碰撞箱默认以中心 ±宽高一半，用实体宽高近似）
-                float dx = a.getX() - b.getX();
-                float dy = a.getY() - b.getY();
-                float halfSumX = (a.getWidth() + b.getWidth()) / 2f;
-                float halfSumY = (a.getHeight() + b.getHeight()) / 2f;
-                if (Math.abs(dx) >= halfSumX || Math.abs(dy) >= halfSumY) {
-                    continue;
-                }
+                this.applyPushBetween(a, b);
+            }
+        }
+    }
 
-                //最小分离轴：重叠量小的轴（重叠方向与移动方向垂直时可沿墙分离）
+    /**
+     * 对两个实体的实际碰撞箱做重叠检测，重叠时沿最小分离轴施加推开加速度
+     * */
+    private void applyPushBetween (Entity<?> a, Entity<?> b) {
+        for (Hitbox boxA : a.getHitboxHolder().getBoxes().values()) {
+            if (!(boxA instanceof RectHitbox rectA)) continue;
+            Rectangle rectABox = rectA.getRectangle();
+            for (Hitbox boxB : b.getHitboxHolder().getBoxes().values()) {
+                if (!(boxB instanceof RectHitbox rectB)) continue;
+                Rectangle rectBBox = rectB.getRectangle();
+                if (!rectABox.overlaps(rectBBox)) continue;
+
+                //按碰撞箱中心计算重叠量
+                float centerAX = rectABox.x + rectABox.width / 2f;
+                float centerAY = rectABox.y + rectABox.height / 2f;
+                float centerBX = rectBBox.x + rectBBox.width / 2f;
+                float centerBY = rectBBox.y + rectBBox.height / 2f;
+                float dx = centerAX - centerBX;
+                float dy = centerAY - centerBY;
+                float halfSumX = (rectABox.width + rectBBox.width) / 2f;
+                float halfSumY = (rectABox.height + rectBBox.height) / 2f;
                 float overlapX = halfSumX - Math.abs(dx);
                 float overlapY = halfSumY - Math.abs(dy);
                 //轻微贴脸重叠不推（两轴重叠量都很小时允许贴身）
                 if (overlapX < MIN_PUSH_OVERLAP && overlapY < MIN_PUSH_OVERLAP) {
-                    continue;
+                    return;
                 }
 
                 if (overlapX < overlapY) {
@@ -149,6 +133,8 @@ public class GroundEntityCollisionSystem extends WorldSystem implements Tickable
                     a.addAcceleration(0, sign * push);
                     b.addAcceleration(0, -sign * push);
                 }
+                //一对实体只按第一对发生重叠的碰撞箱施加一次推力
+                return;
             }
         }
     }
@@ -159,37 +145,16 @@ public class GroundEntityCollisionSystem extends WorldSystem implements Tickable
     public void checkEntityWithWallCollisions (Entity<?> entity, float delta) {
         //失活实体不参与碰撞与位移，保持冻结
         if (es.getIncationEntity().contains(entity, true)) return;
-
-        Hitbox bodyHitbox = entity.getBodyHitbox();
-        if (!(bodyHitbox instanceof RectHitbox rectBodyHitbox)) {
-            return;
-        }
+        //holder 为空不参与任何碰撞检测
+        if (!entity.hasHitbox()) return;
 
         Vector2 vel = entity.getVelocity();
-        // 速度为零的实体跳过（无移动无需碰撞检测）
-        if (Math.abs(vel.x) < EPS && Math.abs(vel.y) < EPS) {
-            return;
-        }
-
-        Rectangle rect = rectBodyHitbox.getRectangle();
-        Vector2 rectBodyHitboxCenterPos = rectBodyHitbox.getCenterPos();
-        // 计算碰撞箱左下角坐标与碰撞箱中心坐标的偏移量
-        Vector2 rectPosToCenterDelta = new Vector2(
-            rectBodyHitboxCenterPos.x - rect.x,
-            rectBodyHitboxCenterPos.y - rect.y
-        );
-        // 计算碰撞箱中心坐标与实体坐标的偏移量
-        Vector2 entityCenterPos = entity.getPosition();
-        Vector2 entityCenterToRectCenterDelta = new Vector2(
-            rectBodyHitboxCenterPos.x - entityCenterPos.x,
-            rectBodyHitboxCenterPos.y - entityCenterPos.y
-        );
 
         // 计算总移动距离
         float totalMoveX = vel.x * delta;
         float totalMoveY = vel.y * delta;
 
-        // 计算需要分解的步数（解决高速移动隧穿问题）
+        // 计算需要分解的步数（解决高速移动隧穿问题）；零速度也至少走一步做重叠修正
         float totalDistance = (float) Math.sqrt(totalMoveX * totalMoveX + totalMoveY * totalMoveY);
         int steps = (int) Math.ceil(totalDistance / MAX_STEP);
         if (steps == 0) steps = 1;
@@ -202,14 +167,14 @@ public class GroundEntityCollisionSystem extends WorldSystem implements Tickable
         for (int i = 0; i < steps; i++) {
             // X/Y 轴一起分步移动，再统一做最小侵入轴修正
             if (Math.abs(stepX) > EPS) {
-                rect.x += stepX;
+                entity.setX(entity.getX() + stepX);
             }
             if (Math.abs(stepY) > EPS) {
-                rect.y += stepY;
+                entity.setY(entity.getY() + stepY);
             }
 
             // 返回被分离的轴（位标记：1=X，2=Y）
-            int separatedAxis = this.fixCollisions(rect);
+            int separatedAxis = this.fixCollisions(entity);
             //撞墙的轴同时清掉速度和加速度：墙面抵消法向速度与法向加速度，
             //避免结算后才写入的加速度（如推挤）残留在被阻挡的轴上，下一 tick 又变成朝墙的速度
             if ((separatedAxis & 1) != 0) {
@@ -223,17 +188,18 @@ public class GroundEntityCollisionSystem extends WorldSystem implements Tickable
                 entity.setAccelerationY(0);
             }
 
+            //撞墙响应：类型只决定响应，检测流程统一
+            if (separatedAxis != 0) {
+                if (!entity.onWallCollision()) {
+                    break;
+                }
+            }
+
             // 如果X和Y轴都发生碰撞，提前退出循环
             if (Math.abs(stepX) < EPS && Math.abs(stepY) < EPS) {
                 break;
             }
         }
-
-        // 更新实体位置
-        entity.setPosition(
-            rect.x + rectPosToCenterDelta.x - entityCenterToRectCenterDelta.x,
-            rect.y + rectPosToCenterDelta.y - entityCenterToRectCenterDelta.y
-        );
     }
 
     /**
@@ -244,47 +210,53 @@ public class GroundEntityCollisionSystem extends WorldSystem implements Tickable
      * 之前按"移动轴"计算重叠量，会把贴墙时"相邻包含"误判为移动轴侵入，
      * 导致玩家贴墙沿墙移动时每帧被垂直拉走（"贴墙滑行"）
      */
-    private int fixCollisions (Rectangle hitbox) {
-        Array<Wall<?>> collidingWalls = this.getCollidingWalls(hitbox);
-        if (collidingWalls.isEmpty()) {
-            return 0;
-        }
-
+    private int fixCollisions (Entity<?> entity) {
         int fixes = 0;
         int separatedAxis = 0;
 
-        while (!collidingWalls.isEmpty() && fixes < MAX_FIXES) {
-            for (Wall<?> wall : collidingWalls) {
-                Rectangle wallBox = wall.getHitboxRectangle();
-                if (!hitbox.overlaps(wallBox)) continue;
+        while (fixes < MAX_FIXES) {
+            boolean fixed = false;
+            for (Hitbox box : entity.getHitboxHolder().getBoxes().values()) {
+                if (!(box instanceof RectHitbox rect)) continue;
+                Rectangle hitbox = rect.getRectangle();
+                Array<Wall<?>> collidingWalls = this.getCollidingWalls(hitbox);
+                for (Wall<?> wall : collidingWalls) {
+                    Rectangle wallBox = wall.getHitboxRectangle();
+                    if (!hitbox.overlaps(wallBox)) continue;
 
-                //两轴侵入量（碰撞箱进入墙的量）
-                float overlapX = Math.min(
-                    hitbox.x + hitbox.width - wallBox.x,
-                    wallBox.x + wallBox.width - hitbox.x
-                );
-                float overlapY = Math.min(
-                    hitbox.y + hitbox.height - wallBox.y,
-                    wallBox.y + wallBox.height - hitbox.y
-                );
-                if (overlapX <= EPS && overlapY <= EPS) continue;
+                    //两轴侵入量（碰撞箱进入墙的量）
+                    float overlapX = Math.min(
+                        hitbox.x + hitbox.width - wallBox.x,
+                        wallBox.x + wallBox.width - hitbox.x
+                    );
+                    float overlapY = Math.min(
+                        hitbox.y + hitbox.height - wallBox.y,
+                        wallBox.y + wallBox.height - hitbox.y
+                    );
+                    if (overlapX <= EPS && overlapY <= EPS) continue;
 
-                if (overlapX < overlapY) {
-                    //沿 X 轴分离：侵入来自右边缘（rect 在墙左侧）则向左推，反之向右推
-                    boolean enterFromLeft = (hitbox.x + hitbox.width - wallBox.x)
-                        <= (wallBox.x + wallBox.width - hitbox.x);
-                    hitbox.x += enterFromLeft ? -overlapX - EPS : overlapX + EPS;
-                    separatedAxis |= 1;
-                } else {
-                    //沿 Y 轴分离：侵入来自顶边缘（rect 在墙下方）则向下推，反之向上推
-                    boolean enterFromBottom = (hitbox.y + hitbox.height - wallBox.y)
-                        <= (wallBox.y + wallBox.height - hitbox.y);
-                    hitbox.y += enterFromBottom ? -overlapY - EPS : overlapY + EPS;
-                    separatedAxis |= 2;
+                    if (overlapX < overlapY) {
+                        //沿 X 轴分离：侵入来自右边缘（rect 在墙左侧）则向左推，反之向右推
+                        boolean enterFromLeft = (hitbox.x + hitbox.width - wallBox.x)
+                            <= (wallBox.x + wallBox.width - hitbox.x);
+                        float dx = enterFromLeft ? -overlapX - EPS : overlapX + EPS;
+                        entity.setX(entity.getX() + dx);
+                        separatedAxis |= 1;
+                    } else {
+                        //沿 Y 轴分离：侵入来自顶边缘（rect 在墙下方）则向下推，反之向上推
+                        boolean enterFromBottom = (hitbox.y + hitbox.height - wallBox.y)
+                            <= (wallBox.y + wallBox.height - hitbox.y);
+                        float dy = enterFromBottom ? -overlapY - EPS : overlapY + EPS;
+                        entity.setY(entity.getY() + dy);
+                        separatedAxis |= 2;
+                    }
+                    fixed = true;
+                    //位置已修正，重新取当前实体的全部碰撞箱再检测
+                    break;
                 }
+                if (fixed) break;
             }
-
-            collidingWalls = this.getCollidingWalls(hitbox);
+            if (!fixed) break;
             fixes++;
         }
 

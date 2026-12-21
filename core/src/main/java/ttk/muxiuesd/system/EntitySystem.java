@@ -729,6 +729,13 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
     }
 
     /**
+     * 获取活跃的实体
+     * */
+    public Array<Entity<?>> getUpdatableEntity () {
+        return this.updatableEntity;
+    }
+
+    /**
      * 获取实体类型相应的管理组
      * */
     public <T extends Entity<?>> Array<T> getEntityArray (EntityType<? extends T> type) {

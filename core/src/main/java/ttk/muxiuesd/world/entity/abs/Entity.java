@@ -170,6 +170,35 @@ public abstract class Entity<T extends Entity<T>>
     }
 
     /**
+     * 是否持有至少一个碰撞箱
+     * <p>
+     * 这是实体是否参与碰撞检测的唯一入口条件：holder 为空时不参与任何碰撞检测，
+     * 非空（无论有没有身体碰撞箱）都必须进入碰撞检测流程
+     * */
+    public boolean hasHitbox () {
+        return !this.getHitboxHolder().getBoxes().isEmpty();
+    }
+
+    /**
+     * 撞墙响应回调
+     * <p>
+     * 默认行为：停在墙表面（分离轴的速度、加速度已由碰撞系统清零），可继续沿墙滑动。
+     * 子类可覆写以改变撞墙后的行为；返回 false 表示终止本 tick 剩余分步移动
+     * */
+    public boolean onWallCollision () {
+        return true;
+    }
+
+    /**
+     * 是否参与实体间软碰撞（推挤）
+     * <p>
+     * 碰撞检测本身按 {@link #hasHitbox()} 决定是否参与；这里只控制检测到重叠后是否施加推挤响应
+     * */
+    public boolean canBePushed () {
+        return true;
+    }
+
+    /**
      * 让这个实体发出某个音效
      * */
     public SpatialAudio playSound (AudioHolder sound) {
@@ -364,6 +393,20 @@ public abstract class Entity<T extends Entity<T>>
 
     public float getX () {
         return this.x;
+    }
+
+    /**
+     * 上一个逻辑 tick 结束时的 X 坐标
+     * */
+    public float getPrevX () {
+        return this.prevX;
+    }
+
+    /**
+     * 上一个逻辑 tick 结束时的 Y 坐标
+     * */
+    public float getPrevY () {
+        return this.prevY;
     }
 
     public T setX (float x) {

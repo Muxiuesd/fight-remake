@@ -33,6 +33,7 @@ public abstract class Bullet<T extends Bullet<T>> extends Entity<T> {
     private float maxLiveTime;  // 最大存活时间
     private float liveTime; // 已存活时间
     private String textureId;   // 贴图id（数据，贴图资源实例由渲染器持有并按需加载）
+    private boolean destroyed;  // 是否已销毁（撞墙/命中目标/寿命耗尽）
 
     public Bullet (World world, EntityType<?> entityType) {
         super(world, entityType);
@@ -98,15 +99,47 @@ public abstract class Bullet<T extends Bullet<T>> extends Entity<T> {
         this.setLiveTime(this.getLiveTime() + delta);
 
         // 存活时间耗尽，从实体系统移除（防止泄漏）
-        if (!this.isAlive() && this.getEntitySystem() != null) {
-            this.getEntitySystem().remove(this);
+        if (!this.isAlive()) {
+            this.destroy();
         }
     }
 
     @Override
     public void update (float delta) {
-        // 位移由 BulletCollisionSystem 在逻辑帧统一处理（含墙体碰撞与 CCD 分步）
+        // 位移与墙体碰撞由 GroundEntityCollisionSystem 统一处理；子弹只负责目标命中检测
         super.update(delta);
+    }
+
+    /**
+     * 撞墙响应：子弹撞墙即销毁
+     * */
+    @Override
+    public boolean onWallCollision () {
+        this.destroy();
+        return false;
+    }
+
+    @Override
+    public boolean canBePushed () {
+        //子弹参与碰撞检测，但不参与实体间推挤
+        return false;
+    }
+
+    /**
+     * 销毁子弹（幂等）：清零速度并请求实体系统移除
+     * */
+    public void destroy () {
+        if (this.destroyed) return;
+        this.destroyed = true;
+        this.setVelocity(0f, 0f);
+        this.clearAcceleration();
+        if (this.getEntitySystem() != null) {
+            this.getEntitySystem().remove(this);
+        }
+    }
+
+    public boolean isDestroyed () {
+        return this.destroyed;
     }
 
     public Entity<?> getOwner () {

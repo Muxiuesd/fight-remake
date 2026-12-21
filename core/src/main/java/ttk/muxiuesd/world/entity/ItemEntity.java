@@ -63,6 +63,12 @@ public class ItemEntity extends Entity<ItemEntity> implements Pool.Poolable, Poo
         return this.beingAttracted;
     }
 
+    @Override
+    public boolean canBePushed () {
+        //物品实体数量多且小，不参与实体间推挤，避免抖动
+        return false;
+    }
+
     /**
      * 设置物品实体是否被吸引
      * */

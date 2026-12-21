@@ -64,6 +64,14 @@ public class HitboxHolder<T> {
     }
 
     /**
+     * 清空全部碰撞箱
+     * */
+    public HitboxHolder<T> clearBoxes () {
+        this.getBoxes().clear();
+        return this;
+    }
+
+    /**
      * 根据id来获取碰撞箱
      * */
     public Hitbox getBox (String id) {
