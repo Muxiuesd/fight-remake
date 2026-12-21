@@ -122,8 +122,9 @@ public class WorldInputHandleSystem extends WorldSystem implements InputProcesso
             ChunkRenderSystem crs = getManager().getSystem(ChunkRenderSystem.class);
             crs.wallHitboxRender = !crs.wallHitboxRender;
         }
-        // F键控制流场调试是否绘制
-        if (KeyBindings.FlowFieldDisplay.wasJustPressed()) {
+        // F键控制流场调试是否绘制（仅 HUD 屏幕响应，避免背包界面里的 F 键被它抢走）
+        if (KeyBindings.FlowFieldDisplay.wasJustPressed()
+            && GUISystem.getInstance().getCurScreen() == PlayerSystem.PLAYER_HUD_SCREEN) {
             PathfindingSystem ps = getManager().getSystem(PathfindingSystem.class);
             if (ps != null) ps.flowFieldRender = !ps.flowFieldRender;
         }

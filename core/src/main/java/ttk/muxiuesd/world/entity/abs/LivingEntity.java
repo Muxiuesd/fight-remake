@@ -329,6 +329,8 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
      * 应用伤害
      * */
     public <S> void applyDamage (DamageType<S, LivingEntity<?>> damageType, S source) {
+        //免伤判定（例如创造模式玩家）放在最前面，连受击状态与击退都不触发
+        if (!this.canBeDamaged()) return;
         //TODO 各种判定
         damageType.apply(source, this);
         this.setAttacked(true);
@@ -337,6 +339,15 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
         if (knockback > 0f && !this.isDeath() && source instanceof Entity<?> sourceEntity) {
             this.knockback(sourceEntity, knockback);
         }
+    }
+
+    /**
+     * 当前是否可以受到伤害
+     * <p>
+     * 默认可以；具体实体（如创造模式玩家）可覆写为不免伤
+     */
+    public boolean canBeDamaged () {
+        return true;
     }
 
     public boolean isDeath () {

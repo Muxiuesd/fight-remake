@@ -31,6 +31,7 @@ import ttk.muxiuesd.world.block.abs.Block;
 import ttk.muxiuesd.world.block.instance.BlockAir;
 import ttk.muxiuesd.world.block.instance.BlockWater;
 import ttk.muxiuesd.world.entity.ItemEntity;
+import ttk.muxiuesd.world.entity.player.GameMode;
 import ttk.muxiuesd.world.entity.player.Player;
 import ttk.muxiuesd.world.entity.player.PlayerDebugger;
 import ttk.muxiuesd.world.item.ItemStack;
@@ -274,6 +275,10 @@ public class PlayerSystem extends WorldSystem implements Tickable {
 
         //键盘操作：只要在 HUD 屏幕就可执行（不受鼠标是否悬停 UI 影响，保证移动等键盘操作不被 UI 阻塞）
         if (isHUD) {
+            //切换游戏模式（生存模式 <-> 创造模式）
+            if (KeyBindings.PlayerSwitchGameMode.wasJustPressed()) {
+                this.switchGameMode(curPlayer);
+            }
             if (KeyBindings.PlayerDropItem.wasJustPressed()) {
                 curPlayer.dropItem(curPlayer.getHandIndex(), 1);
             }
@@ -290,16 +295,31 @@ public class PlayerSystem extends WorldSystem implements Tickable {
     }
 
     /**
+     * 切换玩家游戏模式（生存模式 <-> 创造模式）
+     * */
+    public void switchGameMode (Player player) {
+        if (player == null) return;
+        GameMode newGameMode = player.getGameMode() == GameMode.SURVIVAL
+            ? GameMode.CREATIVE
+            : GameMode.SURVIVAL;
+        player.setGameMode(newGameMode);
+        Log.print(TAG(), "玩家切换游戏模式：" + newGameMode.getDisplayName());
+    }
+
+    /**
      * 玩家重开
      * */
     private void remakePlayer () {
         //移除旧的玩家实体
         Player oldPlayer = this.getPlayer();
+        GameMode oldGameMode = oldPlayer.getGameMode();
         EntitySystem es = getManager().getSystem(EntitySystem.class);
         es.remove(oldPlayer);
 
         //生成新的玩家实体
         Player newPlayer = Entities.PLAYER.create(getWorld());
+        //重生后保留原来的游戏模式
+        newPlayer.setGameMode(oldGameMode);
         newPlayer.setEntitySystem(es);
         this.setPlayer(newPlayer);
 

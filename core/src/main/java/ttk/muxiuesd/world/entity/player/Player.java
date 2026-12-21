@@ -9,6 +9,8 @@ import game.muxiuesd.bedrockcore.util.TaskTimer;
 import ttk.muxiuesd.key.InputBinding;
 import ttk.muxiuesd.registry.Pools;
 import ttk.muxiuesd.render.camera.PlayerCamera;
+import ttk.muxiuesd.serialization.codecs.builders.EntityCodecBuilder;
+import ttk.muxiuesd.serialization.codecs.builders.LivingEntityCodecBuilder;
 import ttk.muxiuesd.util.Direction;
 import ttk.muxiuesd.util.Util;
 import ttk.muxiuesd.world.World;
@@ -29,12 +31,13 @@ public class Player extends LivingEntity<Player> {
     /**
      * 玩家的现代化编解码器
      * <p>
-     * 玩家没有额外需要序列化的字段，直接复用活物实体的编解码器
+     * 在活物实体的字段之上额外序列化游戏模式；
+     * 旧存档没有 gameMode 字段时按生存模式处理
      */
-    public static final Codec<Player> CODEC = LivingEntity.CODEC.xmap(
-        entity -> (Player) entity,
-        player -> player
-    );
+    public static final Codec<Player> CODEC = LivingEntityCodecBuilder.<Player>create()
+        .optionalField("gameMode", Player::getGameMode, Player::setGameMode,
+            GameMode.CODEC, () -> GameMode.SURVIVAL)
+        .factory(EntityCodecBuilder::createEntity);
 
 
     public TaskTimer defendCDTimer; //防御状态冷却计时器
@@ -42,6 +45,7 @@ public class Player extends LivingEntity<Player> {
     public boolean isDefend = false;
     private float defenseRadius = 1.23f; //防御半径
     private boolean isUsingItem = false;
+    private GameMode gameMode = GameMode.SURVIVAL; //游戏模式
 
     public Player (World world, EntityType<? super Player> entityType) {
         this(world, entityType, 20, 20);
@@ -158,6 +162,27 @@ public class Player extends LivingEntity<Player> {
     public Player setUsingItem (boolean usingItem) {
         this.isUsingItem = usingItem;
         return this;
+    }
+
+    public GameMode getGameMode () {
+        return this.gameMode;
+    }
+
+    public Player setGameMode (GameMode gameMode) {
+        this.gameMode = gameMode == null ? GameMode.SURVIVAL : gameMode;
+        return this;
+    }
+
+    public boolean isCreative () {
+        return this.gameMode == GameMode.CREATIVE;
+    }
+
+    /**
+     * 创造模式玩家不受任何外部伤害
+     */
+    @Override
+    public boolean canBeDamaged () {
+        return !this.isCreative();
     }
 
     @Override

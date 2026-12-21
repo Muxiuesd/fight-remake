@@ -75,7 +75,8 @@ public class BulletCollisionSystem extends WorldSystem implements Tickable {
             targets.addAll(es.getEnemyEntity());
         } else if (owner.getType() == EntityTypes.ENEMY) {
             Player player = es.getPlayer();
-            if (player != null) targets.add(player);
+            //创造模式玩家不进入敌方子弹的目标列表：子弹直接穿过，不造成伤害也不销毁
+            if (player != null && !player.isCreative()) targets.add(player);
         }
         if (targets.isEmpty()) return;
 
@@ -121,6 +122,7 @@ public class BulletCollisionSystem extends WorldSystem implements Tickable {
     private LivingEntity<?> findHitTarget (Bullet<?> bullet, Array<LivingEntity<?>> targets, float sampleX, float sampleY) {
         for (LivingEntity<?> target : targets) {
             if (target == null || target.isDeath()) continue;
+            if (!target.canBeDamaged()) continue;
             if (es.getIncationEntity().contains(target, true)) continue;
             if (!target.hasHitbox()) continue;
             if (this.overlaps(bullet, target, sampleX - bullet.getX(), sampleY - bullet.getY())) {
