@@ -63,6 +63,12 @@ public class ItemEntity extends Entity<ItemEntity> implements Pool.Poolable, Poo
         return this.beingAttracted;
     }
 
+    @Override
+    public boolean canBePushed () {
+        //物品实体数量多且小，不参与实体间推挤，避免抖动
+        return false;
+    }
+
     /**
      * 设置物品实体是否被吸引
      * */
@@ -103,18 +109,10 @@ public class ItemEntity extends Entity<ItemEntity> implements Pool.Poolable, Poo
 
     @Override
     public void update (float delta) {
-        if (this.onAirTimer != null) {
-            this.onAirTimer.update(delta);
-            if(this.onAirTimer.isReady()) {
-                setOnGround(true);
-            }
-        }
-        this.livingTime += delta;
         this.cycle += delta / 4;
         if (cycle > 1f) cycle %= 1f;
         // 位移由 GroundEntityCollisionSystem 统一处理（含墙体碰撞）
         this.positionOffset.set(0, MathUtils.sin(MathUtils.PI2 * this.cycle) * 0.12f);
-
         super.update(delta);
     }
 
@@ -125,6 +123,13 @@ public class ItemEntity extends Entity<ItemEntity> implements Pool.Poolable, Poo
     @Override
     public void tick (World world, float delta) {
         super.tick(world, delta);
+        if (this.onAirTimer != null) {
+            this.onAirTimer.update(delta);
+            if(this.onAirTimer.isReady()) {
+                setOnGround(true);
+            }
+        }
+        this.livingTime += delta;
         if (!this.beingAttracted || delta <= 0f) return;
         EntitySystem es = this.getEntitySystem();
         if (es == null) return;

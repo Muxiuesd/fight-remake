@@ -37,6 +37,10 @@ public class KeyBindings {
         Fight.ID("key_player_backpack_screen_change"), "key_player_backpack_screen_change",
         KeyBinding.Type.Keyboard, Input.Keys.F
     ));
+    public static KeyBinding PlayerSwitchGameMode = InputBinding.registerBinding(new KeyBinding(
+        Fight.ID("key_player_switch_game_mode"), "key_player_switch_game_mode",
+        KeyBinding.Type.Keyboard, Input.Keys.G
+    ));
     public static KeyBinding PlayerShoot = InputBinding.registerBinding(new KeyBinding(
         Fight.ID("key_player_shoot"), "key_player_shoot",
         KeyBinding.Type.Mouse, Input.Buttons.LEFT

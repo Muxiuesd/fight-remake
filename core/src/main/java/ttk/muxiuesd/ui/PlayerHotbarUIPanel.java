@@ -62,12 +62,17 @@ public class PlayerHotbarUIPanel extends UIPanel {
 
     @Override
     public void draw (Batch batch, UIPanel parent) {
+        Player player = this.playerSystem.getPlayer();
+        //创造模式隐藏血条，但快捷栏本身照常显示
+        if (player != null) {
+            this.playerHealthBarUIPanel.setVisible(!player.isCreative());
+        }
         super.draw(batch, parent);
         //绘制快捷栏槽位
         //this.hotbarUIComponents.forEach(hotbarSlotUI -> hotbarSlotUI.draw(batch, this));
 
         //绘制快捷栏选中框
-        Player player = this.playerSystem.getPlayer();
+        if (player == null) return;
         for (HotbarPlayerSlotUI hotbar : this.hotbarUIComponents) {
             if (player.getHandIndex() == hotbar.getIndex()) {
                 batch.draw(this.getSelectedHotbarTextureRegion(),

@@ -9,30 +9,34 @@ import ttk.muxiuesd.world.World;
 import ttk.muxiuesd.world.entity.creature.PufferFish;
 
 /**
- * 河豚的生成工厂
- * */
+ * 河豚刷生物工厂
+ * <p>
+ * 每次生成 1~3 只，候选点同为基准点；环境规则为仅在水方块中生成
+ */
 public class PufferFishGenFactory implements CreatureGenFactory<PufferFish> {
     public static final int ONCE_MAX_GAN = 3;
+    /** 每次生成的间隔（现实秒） */
+    public static final float GEN_INTERVAL = 60f;
 
-    /**
-     * 河豚只能生成在水里（必须站在水方块上；水中无墙，无需膨胀）
-     */
+    @Override
+    public float getGenInterval () {
+        return GEN_INTERVAL;
+    }
+
     @Override
     public boolean isValidGenPos (World world, float genX, float genY) {
         ChunkSystem cs = world.getSystem(ChunkSystem.class);
-        //区块已加载 + 方块是水（河豚可游泳）
-        return cs.getChunk(genX, genY) != null
-            && cs.getBlock(genX, genY) == Blocks.WATER;
+        return cs.getChunk(genX, genY) != null && cs.getBlock(genX, genY) == Blocks.WATER;
     }
 
     @Override
     public PufferFish[] create (World world, float genX, float genY) {
-        PufferFish[] fish = new PufferFish[MathUtils.random(1, ONCE_MAX_GAN)];
-        for (int i = 0; i < fish.length; i++) {
+        PufferFish[] pufferFishes = new PufferFish[MathUtils.random(1, ONCE_MAX_GAN)];
+        for (int i = 0; i < pufferFishes.length; i++) {
             PufferFish pufferFish = Entities.PUFFER_FISH.create(world);
             pufferFish.setPosition(genX, genY);
-            fish[i] = pufferFish;
+            pufferFishes[i] = pufferFish;
         }
-        return fish;
+        return pufferFishes;
     }
 }

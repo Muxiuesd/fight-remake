@@ -2,10 +2,15 @@ package ttk.muxiuesd.world.entity.player;
 
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector4;
+import game.muxiuesd.bedrockcore.util.CameraUtil;
 import game.muxiuesd.bedrockcore.serialization.Codec;
 import game.muxiuesd.bedrockcore.util.Log;
 import game.muxiuesd.bedrockcore.util.TaskTimer;
+import ttk.muxiuesd.key.InputBinding;
 import ttk.muxiuesd.registry.Pools;
+import ttk.muxiuesd.render.camera.PlayerCamera;
+import ttk.muxiuesd.serialization.codecs.builders.EntityCodecBuilder;
+import ttk.muxiuesd.serialization.codecs.builders.LivingEntityCodecBuilder;
 import ttk.muxiuesd.util.Direction;
 import ttk.muxiuesd.util.Util;
 import ttk.muxiuesd.world.World;
@@ -26,12 +31,13 @@ public class Player extends LivingEntity<Player> {
     /**
      * 玩家的现代化编解码器
      * <p>
-     * 玩家没有额外需要序列化的字段，直接复用活物实体的编解码器
+     * 在活物实体的字段之上额外序列化游戏模式；
+     * 旧存档没有 gameMode 字段时按生存模式处理
      */
-    public static final Codec<Player> CODEC = LivingEntity.CODEC.xmap(
-        entity -> (Player) entity,
-        player -> player
-    );
+    public static final Codec<Player> CODEC = LivingEntityCodecBuilder.<Player>create()
+        .optionalField("gameMode", Player::getGameMode, Player::setGameMode,
+            GameMode.CODEC, () -> GameMode.SURVIVAL)
+        .factory(EntityCodecBuilder::createEntity);
 
 
     public TaskTimer defendCDTimer; //防御状态冷却计时器
@@ -39,6 +45,7 @@ public class Player extends LivingEntity<Player> {
     public boolean isDefend = false;
     private float defenseRadius = 1.23f; //防御半径
     private boolean isUsingItem = false;
+    private GameMode gameMode = GameMode.SURVIVAL; //游戏模式
 
     public Player (World world, EntityType<? super Player> entityType) {
         this(world, entityType, 20, 20);
@@ -67,8 +74,13 @@ public class Player extends LivingEntity<Player> {
 
     @Override
     public void update(float delta) {
+        //仅保留表现层更新，逻辑在tick里完成
         super.update(delta);
+    }
 
+    @Override
+    public void tick (World world, float delta) {
+        super.tick(world, delta);
         if (!this.isDefend) {
             //不在防御状态就计时
             this.defendCDTimer.update(delta);
@@ -80,8 +92,6 @@ public class Player extends LivingEntity<Player> {
                 this.defendDurationTimer.update(delta);
             }
         }
-
-        //setCullingArea(x, y, width, height);
     }
 
 
@@ -134,7 +144,14 @@ public class Player extends LivingEntity<Player> {
      * */
     @Override
     public Direction getDirection () {
-        //以玩家位置为起点瞄准鼠标，而不是窗口中心（相机带偏移时两者不同）
+        if (!InputBinding.isTicking()) {
+            //渲染/表现阶段：以插值后的渲染位置为起点，用当前帧相机下的鼠标世界坐标瞄准。
+            //不能用帧首采样的鼠标坐标与旧相机，否则相机移动时方向会逐帧偏移而抖动
+            Vector2 renderCenter = new Vector2(getRenderX(), getRenderY());
+            Vector2 mouseWorld = CameraUtil.getMousePosForCamera(PlayerCamera.INSTANCE.getCamera());
+            return new Direction(renderCenter, mouseWorld);
+        }
+        //tick 逻辑阶段：以逻辑位置为起点瞄准本 tick 采样到的鼠标世界坐标
         return Util.getDirection(getCenterPos());
     }
 
@@ -145,6 +162,27 @@ public class Player extends LivingEntity<Player> {
     public Player setUsingItem (boolean usingItem) {
         this.isUsingItem = usingItem;
         return this;
+    }
+
+    public GameMode getGameMode () {
+        return this.gameMode;
+    }
+
+    public Player setGameMode (GameMode gameMode) {
+        this.gameMode = gameMode == null ? GameMode.SURVIVAL : gameMode;
+        return this;
+    }
+
+    public boolean isCreative () {
+        return this.gameMode == GameMode.CREATIVE;
+    }
+
+    /**
+     * 创造模式玩家不受任何外部伤害
+     */
+    @Override
+    public boolean canBeDamaged () {
+        return !this.isCreative();
     }
 
     @Override

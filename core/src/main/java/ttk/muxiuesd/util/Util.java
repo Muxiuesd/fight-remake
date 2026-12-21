@@ -14,6 +14,7 @@ import game.muxiuesd.bedrockcore.util.Log;
 import ttk.muxiuesd.render.camera.GUICamera;
 import ttk.muxiuesd.render.camera.PlayerCamera;
 import ttk.muxiuesd.resource.AssetsLoader;
+import ttk.muxiuesd.key.InputBinding;
 import ttk.muxiuesd.world.entity.abs.Entity;
 
 /**
@@ -43,10 +44,10 @@ public class Util {
     }
 
     /**
-     * 获取鼠标指向的游戏世界坐标
+     * 获取鼠标指向的游戏世界坐标（本帧采样时的快照，tick 逻辑使用）
      * */
     public static Vector2 getMouseWorldPosition() {
-        return CameraUtil.getMousePosForCamera(PlayerCamera.INSTANCE.getCamera());
+        return InputBinding.getMouseWorldPosition();
     }
 
     /**
@@ -57,10 +58,10 @@ public class Util {
     }
 
     /**
-     * 获取鼠标的位置,相对于游戏窗口的中心
+     * 获取鼠标的位置,相对于游戏窗口的中心（本帧采样时的快照）
      */
     public static Vector2 getMouseWindowPos () {
-        return CoordinateUtil.axeTransfer(Gdx.input.getX(), Gdx.input.getY());
+        return InputBinding.getMouseWindowPosition();
     }
 
     /**

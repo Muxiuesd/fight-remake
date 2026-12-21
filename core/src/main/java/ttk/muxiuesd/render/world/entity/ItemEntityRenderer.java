@@ -39,8 +39,8 @@ public class ItemEntityRenderer implements EntityRenderer<ItemEntity> {
                 Vector2 origin = entity.getOrigin();
                 Vector2 scale = entity.getScale();
                 batch.draw(textureRegion,
-                    entity.getX() - entity.getWidth() / 2f,
-                    entity.getY() - entity.getHeight() / 2f + entity.getPositionOffset().y,
+                    entity.getRenderX() - entity.getWidth() / 2f,
+                    entity.getRenderY() - entity.getHeight() / 2f + entity.getPositionOffset().y,
                     origin.x, origin.y,
                     entity.getWidth(), entity.getHeight(),
                     scale.x, scale.y,

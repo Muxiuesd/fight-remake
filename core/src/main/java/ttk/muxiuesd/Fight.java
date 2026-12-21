@@ -19,6 +19,8 @@ public class Fight {
     public static final String FONT_ROOT = "font/";
     public static final String LANG_ROOT = "lang/";
 
+    //游戏的目标TPS
+    public static final Info<Integer> TARGET_TPS = Info.create("target_tps", 60);
     //世界的名称，也会作为存档文件夹的名称
     public static final Info<String> WORLD_NAME = Info.create("world_name", "null_world");
     public static final Info<Long> WORLD_SEED = Info.create("world_seed", 114514L);

@@ -1,5 +1,6 @@
 package ttk.muxiuesd.world.block.abs;
 
+import com.badlogic.gdx.math.MathUtils;
 import ttk.muxiuesd.interfaces.ICatData;
 import ttk.muxiuesd.interfaces.Tickable;
 import ttk.muxiuesd.world.cat.CatInt;
@@ -73,6 +74,29 @@ public abstract class Botany extends Attachment implements Tickable, ICatData {
         int level = Math.min(this.getGrowLevel() + value, this.maxGrowLevel());
         this.setGrowLevel(level);
         return true;
+    }
+
+    /**
+     * 按现实时间（秒）计算成长概率并尝试提升一级
+     * <p>
+     * {@code chancePerSecond} 是“一秒内触发成长”的概率，每个 tick 用 {@code delta} 秒折算成等效概率
+     * {@code 1 - (1 - chancePerSecond)^delta}，所以无论 TPS 是多少，每秒总概率都相同
+     * @return 本次是否提升了等级
+     * */
+    protected boolean tryGrowByTime (float delta, float chancePerSecond) {
+        if (this.isFullyGrown()) return false;
+        if (delta <= 0f || chancePerSecond <= 0f) return false;
+        float chance;
+        if (chancePerSecond >= 1f) {
+            chance = 1f;
+        }else {
+            chance = 1f - (float) Math.pow(1f - chancePerSecond, delta);
+        }
+        if (MathUtils.random() < chance) {
+            this.growLevelIncrease(1);
+            return true;
+        }
+        return false;
     }
 
     /**

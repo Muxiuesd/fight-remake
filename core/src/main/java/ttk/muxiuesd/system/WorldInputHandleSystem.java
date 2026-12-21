@@ -6,6 +6,7 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.GridPoint2;
 import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.utils.Array;
 import game.muxiuesd.bedrockcore.util.Log;
 import ttk.muxiuesd.FightCore;
 import ttk.muxiuesd.event.EventBus;
@@ -14,6 +15,7 @@ import ttk.muxiuesd.event.poster.EventPosterWorldButtonInput;
 import ttk.muxiuesd.event.poster.EventPosterWorldKeyInput;
 import ttk.muxiuesd.interfaces.render.IWorldChunkRender;
 import ttk.muxiuesd.key.KeyBindings;
+import ttk.muxiuesd.interfaces.Tickable;
 import ttk.muxiuesd.registry.Blocks;
 import ttk.muxiuesd.registry.PropertyTypes;
 import ttk.muxiuesd.system.abs.WorldSystem;
@@ -37,11 +39,16 @@ import ttk.muxiuesd.world.item.ItemStack;
  * <p>
  * 鼠标对于世界各种元素的触摸、交互操作，键盘输入操作等等
  * */
-public class WorldInputHandleSystem extends WorldSystem implements InputProcessor, IWorldChunkRender {
+public class WorldInputHandleSystem extends WorldSystem implements InputProcessor, IWorldChunkRender, Tickable {
     public final String TAG = this.getClass().getName();
 
     private PlayerSystem playerSystem;
     private BlockPosition mouseBlockPosition;   //鼠标指向的方块的坐标
+    /// 两次 tick 之间收到的输入回调事件，在 tick 里统一派发，保证事件归属到具体的逻辑步
+    private final Array<EventPosterWorldKeyInput> pendingKeyInputs = new Array<>();
+    private final Array<EventPosterWorldButtonInput> pendingButtonInputs = new Array<>();
+    /// 两次 tick 之间滚轮累计的滚动量，在 tick 里消费
+    private float pendingScroll = 0f;
 
     public WorldInputHandleSystem (World world) {
         super(world);
@@ -50,15 +57,44 @@ public class WorldInputHandleSystem extends WorldSystem implements InputProcesso
     @Override
     public void initialize () {
         this.playerSystem = getWorld().getSystem(PlayerSystem.class);
+        //世界交互属于模拟逻辑，随固定节拍执行
+        getWorld().getSystem(TimeSystem.class).add(this);
         //加入系统底层的输入处理器
         InputHandleSystem.getInstance().addProcessor(this);
     }
 
     /**
-     * 需要每帧更新的操作
+     * 每个逻辑步处理一次：派发积压的输入事件、消费按键边沿、与方块交互
      * */
     @Override
-    public void update(float delta) {
+    public void tick (World world, float delta) {
+        //先派发两次 tick 之间收到的回调事件
+        if (!this.pendingKeyInputs.isEmpty()) {
+            for (EventPosterWorldKeyInput poster : this.pendingKeyInputs) {
+                EventBus.post(EventTypes.WORLD_KEY_INPUT, poster);
+            }
+            this.pendingKeyInputs.clear();
+        }
+        if (!this.pendingButtonInputs.isEmpty()) {
+            for (EventPosterWorldButtonInput poster : this.pendingButtonInputs) {
+                EventBus.post(EventTypes.WORLD_BUTTON_INPUT, poster);
+            }
+            this.pendingButtonInputs.clear();
+        }
+        //滚轮切换快捷栏
+        float scrollAmount = this.pendingScroll;
+        this.pendingScroll = 0f;
+        if (scrollAmount != 0f && GUISystem.getInstance().getCurScreen() == PlayerSystem.PLAYER_HUD_SCREEN) {
+            Player scrollPlayer = playerSystem.getPlayer();
+            int newIndex = scrollPlayer.getHandIndex() + (int) scrollAmount;
+            if (newIndex > 8) {
+                newIndex = 0;
+            }else if (newIndex < 0) {
+                newIndex = 8;
+            }
+            scrollPlayer.setHandIndex(newIndex);
+        }
+
         ChunkSystem cs = getManager().getSystem(ChunkSystem.class);
         Player player = playerSystem.getPlayer();
         Vector2 playerCenter = player.getCenterPos();
@@ -86,8 +122,9 @@ public class WorldInputHandleSystem extends WorldSystem implements InputProcesso
             ChunkRenderSystem crs = getManager().getSystem(ChunkRenderSystem.class);
             crs.wallHitboxRender = !crs.wallHitboxRender;
         }
-        // F键控制流场调试是否绘制
-        if (KeyBindings.FlowFieldDisplay.wasJustPressed()) {
+        // F键控制流场调试是否绘制（仅 HUD 屏幕响应，避免背包界面里的 F 键被它抢走）
+        if (KeyBindings.FlowFieldDisplay.wasJustPressed()
+            && GUISystem.getInstance().getCurScreen() == PlayerSystem.PLAYER_HUD_SCREEN) {
             PathfindingSystem ps = getManager().getSystem(PathfindingSystem.class);
             if (ps != null) ps.flowFieldRender = !ps.flowFieldRender;
         }
@@ -216,7 +253,7 @@ public class WorldInputHandleSystem extends WorldSystem implements InputProcesso
 
     @Override
     public boolean keyUp (int keycode) {
-        EventBus.post(EventTypes.WORLD_KEY_INPUT, new EventPosterWorldKeyInput(getWorld(), keycode));
+        this.pendingKeyInputs.add(new EventPosterWorldKeyInput(getWorld(), keycode));
         return false;
     }
 
@@ -233,7 +270,7 @@ public class WorldInputHandleSystem extends WorldSystem implements InputProcesso
     @Override
     public boolean touchUp (int screenX, int screenY, int pointer, int button) {
         //EventBus.getInstance().callEvent(EventBus.EventType.ButtonInput, screenX, screenY, pointer, button);
-        EventBus.post(EventTypes.WORLD_BUTTON_INPUT,
+        this.pendingButtonInputs.add(
             new EventPosterWorldButtonInput(getWorld(), screenX, screenY, pointer, button));
         return false;
     }
@@ -257,17 +294,17 @@ public class WorldInputHandleSystem extends WorldSystem implements InputProcesso
     public boolean scrolled (float amountX, float amountY) {
         //背包/创造界面打开时滚轮不切换快捷栏，防止误操作
         if (GUISystem.getInstance().getCurScreen() != PlayerSystem.PLAYER_HUD_SCREEN) return false;
-
-        //玩家快捷栏指针循环
-        Player player = playerSystem.getPlayer();
-        int newIndex = player.getHandIndex() + (int) amountY;
-        if (newIndex > 8) {
-            newIndex = 0;
-        }else if (newIndex < 0) {
-            newIndex = 8;
-        }
-        player.setHandIndex(newIndex);
+        //只累积，真正切换在 tick 里完成
+        this.pendingScroll += amountY;
         return false;
+    }
+
+    @Override
+    public void dispose () {
+        InputHandleSystem.getInstance().removeProcessor(this);
+        this.pendingKeyInputs.clear();
+        this.pendingButtonInputs.clear();
+        super.dispose();
     }
 
     /**

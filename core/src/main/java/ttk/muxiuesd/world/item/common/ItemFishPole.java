@@ -38,10 +38,14 @@ public class ItemFishPole extends Item {
 
     @Override
     public boolean use (ItemStack itemStack, World world, LivingEntity<?> user) {
-        EntityFishingHook hook = (EntityFishingHook) itemStack.getProperty().get(PropertyTypes.ITEM_WITH_ENTITY);
+        EntityFishingHook hook = this.getHook(itemStack);
 
-        if (!this.onUsing(itemStack)) {//抛出鱼钩
-            //获取鱼钩
+        if (hook == null) {
+            //清理可能残留的标志（没有鱼钩时不应还在“使用中”）
+            if (this.onUsing(itemStack) || itemStack.onUsing()) {
+                this.clearHookState(itemStack, null);
+            }
+            //抛出鱼钩
             EntityFishingHook fishingHook = Entities.FISHING_HOOK.create(world);
             fishingHook.setPosition(user.getPosition());
             fishingHook.setOnGround(false);
@@ -57,61 +61,119 @@ public class ItemFishPole extends Item {
             //抛出鱼钩，播放音效并报告成功（物品默认的 use 不播音效也不报成功）
             this.playUseSound(world, user);
             return true;
-        }else if (!hook.onCasting() && !hook.isReturning){ //鱼钩实体不在抛竿或者收杆途中则可以收起鱼钩
-            Vector2 hookPos = hook.getCenterPos();
-            ChunkSystem cs = world.getSystem(ChunkSystem.class);
-            Block block = cs.getBlock(hookPos.x, hookPos.y);
-            if (block instanceof BlockWater) {
-                //需要鱼钩在水中才能钓到鱼
-                //生成钓鱼战利品：查注册的钓鱼表，掉落物从鱼钩位置朝使用者飞
-                FishingLootTables.generate(
-                    world, user, itemStack,
-                    hookPos, hook.getOwner().getCenterPos(), this.pullSpeed, 100
-                );
-            }
-
-            this.pullHook(itemStack);
-            //收杆，播放音效并报告成功
-            this.playUseSound(world, user);
-            return true;
         }
-        //到这里就说明在抛竿或者收杆的动作之中，所以是使用失败的
-        return false;
+
+        //鱼钩实体失效（持有者死亡/实体已被移除等）：清理状态
+        if (!this.isHookValid(hook)) {
+            this.removeHook(itemStack);
+            return false;
+        }
+
+        //还在抛竿或者收杆途中，使用失败
+        if (hook.isReturning() || hook.onCasting()) return false;
+
+        //等待收杆：鱼钩静止，可以收起
+        Vector2 hookPos = hook.getCenterPos();
+        ChunkSystem cs = world.getSystem(ChunkSystem.class);
+        Block block = cs.getBlock(hookPos.x, hookPos.y);
+        if (block instanceof BlockWater) {
+            //需要鱼钩在水中才能钓到鱼
+            //生成钓鱼战利品：查注册的钓鱼表，掉落物从鱼钩位置朝使用者飞
+            FishingLootTables.generate(
+                world, user, itemStack,
+                hookPos, hook.getOwner().getCenterPos(), this.pullSpeed, 100
+            );
+        }
+
+        this.pullHook(itemStack);
+        //收杆，播放音效并报告成功
+        this.playUseSound(world, user);
+        return true;
     }
 
     @Override
     public void putDown (ItemStack itemStack, World world, LivingEntity<?> holder) {
-        //放下钓鱼竿也马上让鱼钩消失
-        if (this.onUsing(itemStack)) {
-            this.removeHook(itemStack);
-        }
+        //放下钓鱼竿也马上让鱼钩消失，并清理鱼竿状态
+        this.removeHook(itemStack);
     }
 
     @Override
     public void beDropped (ItemStack itemStack, World world, LivingEntity<?> dropper) {
-        //钓鱼的时候被丢出来，则直接让鱼钩消失
-        if (this.onUsing(itemStack)) {
-            this.removeHook(itemStack);
-        }
+        //钓鱼的时候被丢出来，则直接让鱼钩消失，并清理鱼竿状态
+        this.removeHook(itemStack);
     }
 
     @Override
     public void update (float delta, ItemStack itemStack) {
-        if (!this.onUsing(itemStack)) return;
+        if (itemStack == null || itemStack.isVoid()) return;
+        //有鱼钩记录就继续管理（包括抛竿中、等待收杆、收回中；收回开始后 FISHING_POLE_USING 已为 false）
+        EntityFishingHook hook = this.getHook(itemStack);
+        if (hook == null) {
+            if (this.onUsing(itemStack) || itemStack.onUsing()) {
+                this.clearHookState(itemStack, null);
+            }
+            return;
+        }
 
-        EntityFishingHook hook = (EntityFishingHook) itemStack.getProperty().get(PropertyTypes.ITEM_WITH_ENTITY);
+        if (!this.isHookValid(hook)) {
+            this.removeHook(itemStack);
+            return;
+        }
+
         if (Util.getDistance(hook, hook.getOwner()) > 16f) {
             //鱼钩与使用者距离太远直接消失
             this.removeHook(itemStack);
         }
     }
 
-    private void removeHook (ItemStack itemStack) {
-        EntityFishingHook hook = (EntityFishingHook) itemStack.getProperty().get(PropertyTypes.ITEM_WITH_ENTITY);
-        hook.removeSelf();
-        itemStack.getProperty().add(PropertyTypes.ITEM_WITH_ENTITY, null);
-        itemStack.getProperty().add(PropertyTypes.ITEM_ON_USING, false);
-        itemStack.getProperty().add(PropertyTypes.FISHING_POLE_USING, false);
+    /**
+     * 鱼钩是否仍然有效：持有者存在且未死亡，鱼钩仍在实体系统内（含待加入队列）
+     * */
+    private boolean isHookValid (EntityFishingHook hook) {
+        LivingEntity<?> owner = hook.getOwner();
+        EntitySystem es = hook.getEntitySystem();
+        if (owner == null || owner.isDeath() || es == null) return false;
+        return es.getEntities().contains(hook, true)
+            || es.getPendingAddEntities().contains(hook, true);
+    }
+
+    /**
+     * 从堆叠属性中取出鱼钩实体
+     * */
+    private EntityFishingHook getHook (ItemStack itemStack) {
+        if (itemStack == null || itemStack.isVoid() || itemStack.getProperty() == null) return null;
+        Object withEntity = itemStack.getProperty().get(PropertyTypes.ITEM_WITH_ENTITY);
+        return withEntity instanceof EntityFishingHook hook ? hook : null;
+    }
+
+    /**
+     * 外部（移除/丢弃）让鱼钩消失并清理状态
+     * */
+    public void removeHook (ItemStack itemStack) {
+        EntityFishingHook hook = this.getHook(itemStack);
+        //先清鱼竿状态再移除实体，避免回调重入
+        this.clearHookState(itemStack, hook);
+        if (hook != null) hook.removeSelf();
+    }
+
+    /**
+     * 由鱼钩实体回调：鱼钩正常回到手中或终止时清理鱼竿状态
+     * */
+    public void onHookFinished (ItemStack itemStack, EntityFishingHook hook) {
+        this.clearHookState(itemStack, hook);
+    }
+
+    /**
+     * 统一清理鱼竿三项状态：ITEM_WITH_ENTITY / ITEM_ON_USING / FISHING_POLE_USING
+     * @param expectedHook 非空时只在当前记录的鱼钩就是该鱼钩时才清理（避免旧鱼钩回调误清新鱼钩）
+     * */
+    private void clearHookState (ItemStack itemStack, EntityFishingHook expectedHook) {
+        Item.Property property = itemStack.getProperty();
+        Object current = property.get(PropertyTypes.ITEM_WITH_ENTITY);
+        if (expectedHook != null && current != expectedHook) return;
+        property.add(PropertyTypes.ITEM_WITH_ENTITY, null);
+        property.add(PropertyTypes.ITEM_ON_USING, false);
+        property.add(PropertyTypes.FISHING_POLE_USING, false);
     }
 
     /**
@@ -138,13 +200,17 @@ public class ItemFishPole extends Item {
     }
 
     /**
-     * 收起鱼钩
+     * 收起鱼钩：开始收回并立即移除鱼钩碰撞箱
      * */
     public void pullHook (ItemStack itemStack) {
-        EntityFishingHook hook = (EntityFishingHook) itemStack.getProperty().get(PropertyTypes.ITEM_WITH_ENTITY);
-        hook.isReturning = true;
-        hook.setOnGround(false);
+        EntityFishingHook hook = this.getHook(itemStack);
+        if (hook == null) {
+            this.clearHookState(itemStack, null);
+            return;
+        }
+        hook.startReturning();
         hook.setSpeed(this.pullSpeed);
+        //开始收回先清除抛竿中标志；ITEM_ON_USING 等鱼钩真正回到手中/终止时再清
         itemStack.getProperty().add(PropertyTypes.FISHING_POLE_USING, false);
     }
 

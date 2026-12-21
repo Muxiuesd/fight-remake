@@ -161,6 +161,8 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
         //防止没有指定实体系统
         entity.setEntitySystem(this);
         entity.lazyInitialize();
+        //新加入的实体先对齐上一tick位置，避免首次渲染从原点插值过来
+        entity.syncPrevPosition();
     }
 
     /**
@@ -190,7 +192,19 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
 
     @Override
     public void update(float delta) {
-        if (KeyBindings.HitboxDisplay.wasJustPressed()) this.renderHitbox = !this.renderHitbox;
+        //表现层每帧更新（挥手计时、物品浮动等），逻辑已经在tick里完成
+        for (Entity entity : this.updatableEntity) {
+            entity.update(delta);
+        }
+    }
+
+    @Override
+    public void tick (World world, float delta) {
+        if (KeyBindings.HitboxDisplay.wasJustPressed()) {
+            this.renderHitbox = !this.renderHitbox;
+        }
+
+        this.checkTasks();
 
         if (!_delayRemove.isEmpty()) {
             for (Entity entity : this._delayRemove) {
@@ -205,17 +219,18 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
             _delayAdd.clear();
         }
 
-        this.updateEntities(delta);
-
-        this.checkTasks();
-    }
-
-    @Override
-    public void tick (World world, float delta) {
         //活跃实体的判定每个逻辑帧只做一次：更新阶段沿用上一 tick 的活跃快照，
         //切换后失活实体不会再被执行 update/tick、碰撞、推挤与渲染
         this.calculateNeedActiveEntity();
         this.calculateInactionEntity();
+
+        //记录本tick开始前的位置，供渲染插值
+        for (Entity<?> entity : this.updatableEntity) {
+            entity.syncPrevPosition();
+        }
+
+        //逻辑层的更新（死亡移除、物品拾取等）
+        this.updateEntities(delta);
 
         //每一个可更新实体的tick更新（AI 决策与移动意图写入）
         this.updatableEntity.forEach(entity -> entity.tick(world, delta));
@@ -223,7 +238,7 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
         //运动速度结算：必须在本 tick 所有"意图写入"之后。
         //玩家输入（PlayerSystem.tick，注册在本系统之前）、AI 决策（上面的 entity.tick）
         //与推挤（GroundEntityCollisionSystem.tick，注册在本系统之后，写入的加速度留到下一 tick）
-        //都只每 tick 写一次加速度；位移与碰撞仍在各系统 update 里按帧执行。
+        //都只每 tick 写一次加速度；位移与碰撞在各系统 tick 里按固定步长执行。
         for (Entity<?> entity : this.updatableEntity) {
             this.settleEntitySpeed(entity, delta);
         }
@@ -245,7 +260,6 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
                 this.updateItemEntity(itemEntity, delta);
             }
 
-            entity.update(delta);
         }
     }
 
@@ -440,6 +454,8 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
     private void activateEntity (Entity<?> entity) {
         if (!this.updatableEntity.contains(entity, true)) {
             this.updatableEntity.add(entity);
+            //重新激活的实体对齐上一tick位置，避免插值跳变
+            entity.syncPrevPosition();
         }
         if (this.incationEntity.contains(entity, true)) {
             this.incationEntity.removeValue(entity, true);
@@ -632,6 +648,9 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
     public void renderShape (ShapeRenderer batch) {
         if (this.renderHitbox) {
             for (Entity<?> entity : this.updatableEntity) {
+                //渲染偏移：碰撞箱与方向线跟随实体按 tick 插值后的渲染位置，不修改碰撞箱本身
+                float offsetX = entity.getRenderX() - entity.getX();
+                float offsetY = entity.getRenderY() - entity.getY();
                 Hitbox hitbox = entity.getBodyHitbox();
                 if (hitbox instanceof RectHitbox rectHitbox){
                     //画碰撞箱方框
@@ -644,11 +663,11 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
                     } else if (curSpeed > 8f) {
                         batch.setColor(Entity.DEBUG_BOX_MOVING_FAST);
                     }
-                    batch.rect(box.x, box.y, box.width, box.height);
+                    batch.rect(box.x + offsetX, box.y + offsetY, box.width, box.height);
                     batch.setColor(Color.WHITE);
                 }
-                //画速度方向线
-                Vector2 entityCenter = entity.getCenterPos();
+                //画速度方向线（起点用插值后的渲染中心）
+                Vector2 entityCenter = new Vector2(entity.getRenderX(), entity.getRenderY());
                 if (entity instanceof LivingEntity livingEntity) {
                     batch.line(entityCenter, new Vector2(entityCenter).add(livingEntity.getDirection().toVector2()));
                 }else {
@@ -694,10 +713,26 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
     }
 
     /**
+     * 获取等待在下一个 tick 加入的实体（延迟添加队列）
+     * <p>
+     * 生成系统落位避让时需要看到本 tick 已入队、但还没真正加入 entities 的实体
+     * */
+    public Array<Entity<?>> getPendingAddEntities () {
+        return this._delayAdd;
+    }
+
+    /**
      * 获取不活跃的实体
      * */
     public Array<Entity<?>> getIncationEntity () {
         return this.incationEntity;
+    }
+
+    /**
+     * 获取活跃的实体
+     * */
+    public Array<Entity<?>> getUpdatableEntity () {
+        return this.updatableEntity;
     }
 
     /**

@@ -15,17 +15,30 @@ import ttk.muxiuesd.world.World;
  * 时间系统
  * <p>
  * tick 由 FightCore 以固定节拍驱动（FightCore#tickScreen -> World#tick -> 本类 tick），
- * 频率由 {@link FixedTickClock} 决定，每一步的 delta 是这一步代表的真实时间
- * （单步上限 {@link FixedTickClock#MAX_TICK_DELTA}）。本类负责推进游戏内时间、
- * 维护 tick 名单并派发，并把最近一次 tick 的 delta 记下来给需要对齐逻辑帧的地方用。
+ * 频率由 {@link FixedTickClock} 决定，每一步的 delta 恒为 {@link FixedTickClock#getTickSpan()}。
+ * 本类负责刷新 tick 名单、推进游戏内时间、派发世界 tick 事件，并把 tick 分发给名单里的 Tickable。
  * <p>
- * 注意 {@code WorldTickEvent} 不跟着逻辑帧走：它在 {@link #update(float)} 里每帧只派发
- * 一次，避免一帧连跑多步时把订阅者（尤其是 mod）连调好几次
+ * 时间推进与 {@code WorldTickEvent} 都在 tick 内完成：每个逻辑步恰好一次，固定步长。
  * */
 public class TimeSystem extends WorldSystem implements Tickable {
     public static final Info<Float> GAME_TIME = Info.create("game_time", 0f);
 
-    public static final float REAL_SECOND_TO_GAME_MINUTE = 10f; // 游戏时间参数（1秒现实=10分钟游戏时间）
+    public static final float REAL_SECOND_TO_GAME_MINUTE = 1.2f; // 游戏时间参数（1秒现实=1.2分钟游戏时间，现实20分钟=游戏内一天）
+
+    // 一天四时段的分界（游戏小时，左闭右开）：白天 8 分钟、黄昏 2 分钟、夜晚 8 分钟、清晨 2 分钟
+    public static final float DAY_END = 9.6f;     // 00:00 起 8 现实分钟
+    public static final float DUSK_END = 12f;     // 黄昏 2 现实分钟
+    public static final float NIGHT_END = 21.6f;  // 夜晚 8 现实分钟，之后 2 现实分钟为清晨，末尾回绕到 0 点
+
+    /**
+     * 一天中的时段，按时间先后顺序：白天 → 黄昏 → 夜晚 → 清晨（之后回绕到白天）
+     * */
+    public enum DayPhase {
+        DAY,
+        DUSK,
+        NIGHT,
+        DAWN
+    }
 
     private float gameTime = 0f;    //游戏内的时间
 
@@ -45,6 +58,20 @@ public class TimeSystem extends WorldSystem implements Tickable {
 
     @Override
     public void update (float delta) {
+    }
+
+    /**
+     * 派发一次逻辑帧
+     * <p>
+     * 由 FightCore 的固定节拍驱动，delta 恒为固定 tickSpan（1 / TPS），
+     * 与实际帧耗时无关。先刷新 tick 名单与游戏内时间，再派发 WORLD_TICK，
+     * 最后让名单里的 Tickable（实体 AI、方块实体、作物、系统）按固定步长演化。
+     * <p>
+     * 按秒积分的逻辑应写成 {@code 变化量 × delta}；按 tick 计数的逻辑
+     * （比如熔炉进度、作物生长概率）以每 tick 一次的语义运行。
+     * */
+    @Override
+    public void tick (World world, float delta) {
         if (!this._delayAdd.isEmpty()) {
             this.tickUpdates.addAll(this._delayAdd);
             this._delayAdd.clear();
@@ -54,30 +81,16 @@ public class TimeSystem extends WorldSystem implements Tickable {
             this._delayRemove.clear();
         }
 
-        // 累计游戏时间（delta为现实时间秒）
+        // 累计游戏时间（delta 为固定逻辑步长）
         this.gameTime += delta * REAL_SECOND_TO_GAME_MINUTE / 60f;
         // 24小时循环
-        if(this.gameTime >= 24f) {
+        while (this.gameTime >= 24f) {
             this.gameTime -= 24f;
         }
 
-        //世界 tick 事件每帧只发一次：逻辑帧一帧可能连跑好几步，放在 tick 里会一帧连发好几次
-        EventBus.post(EventTypes.WORLD_TICK, new EventPosterWorldTick(getWorld(), delta));
-    }
+        //世界 tick 事件每个逻辑步一次
+        EventBus.post(EventTypes.WORLD_TICK, new EventPosterWorldTick(world, delta));
 
-    /**
-     * 派发一次逻辑帧
-     * <p>
-     * 由 FightCore 的固定节拍驱动，delta 是这一步代表的真实时间，由
-     * {@link FixedTickClock#getStepDelta()} 给出，不是恒定的 1 / TPS。
-     * 名单里的 Tickable（实体 AI、方块实体、作物）都按这个 delta 演化。
-     * <p>
-     * 按秒积分的逻辑应写成 {@code 变化量 × delta}；按 tick 计数的逻辑只适合
-     * "每 tick 一次"本身就是语义的情况（比如熔炉进度、作物生长概率），
-     * 它们会随实际 tick 数变化
-     * */
-    @Override
-    public void tick (World world, float delta) {
         //更新所有的tick
         this.tickUpdates.forEach(t -> t.tick(world, delta));
     }
@@ -112,15 +125,47 @@ public class TimeSystem extends WorldSystem implements Tickable {
         return this.gameTime;
     }
 
+    /**
+     * 获取当前时段，区间均为左闭右开（gameTime 已保证在 [0, 24) 内）
+     * */
+    public DayPhase getPhase () {
+        if (this.gameTime < DAY_END) return DayPhase.DAY;
+        if (this.gameTime < DUSK_END) return DayPhase.DUSK;
+        if (this.gameTime < NIGHT_END) return DayPhase.NIGHT;
+        return DayPhase.DAWN;
+    }
+
+    /**
+     * 当前时段内的进度，范围 [0, 1)
+     * */
+    public float getPhaseProgress () {
+        switch (this.getPhase()) {
+            case DAY:
+                return this.gameTime / DAY_END;
+            case DUSK:
+                return (this.gameTime - DAY_END) / (DUSK_END - DAY_END);
+            case NIGHT:
+                return (this.gameTime - DUSK_END) / (NIGHT_END - DUSK_END);
+            case DAWN:
+                return (this.gameTime - NIGHT_END) / (24f - NIGHT_END);
+            default:
+                return 0f;
+        }
+    }
+
     public boolean isDay () {
-        return this.gameTime > 0 && this.gameTime <= 9.6;
+        return this.getPhase() == DayPhase.DAY;
     }
 
     public boolean isDusk () {
-        return this.gameTime > 9.6 && this.gameTime <= 14.4;
+        return this.getPhase() == DayPhase.DUSK;
     }
 
     public boolean isNight () {
-        return this.gameTime > 14.4 && this.gameTime <= 24;
+        return this.getPhase() == DayPhase.NIGHT;
+    }
+
+    public boolean isDawn () {
+        return this.getPhase() == DayPhase.DAWN;
     }
 }

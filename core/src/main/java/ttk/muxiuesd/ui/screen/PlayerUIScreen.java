@@ -14,6 +14,7 @@ import ttk.muxiuesd.ui.abs.FightUIScreen;
 import ttk.muxiuesd.ui.components.MouseSlotUI;
 import ttk.muxiuesd.ui.components.TooltipUI;
 import ttk.muxiuesd.util.Util;
+import ttk.muxiuesd.world.entity.player.Player;
 
 /**
  * 玩家相关的界面屏幕，持有各种玩家相关的UI面板
@@ -102,14 +103,20 @@ public class PlayerUIScreen extends FightUIScreen {
 
     @Override
     public void update (float delta) {
-        //切换面板
-        if (KeyBindings.PlayerBackpackScreenChange.wasJustPressed()) {
+        Player player = this.playerSystem.getPlayer();
+        boolean creative = player != null && player.isCreative();
+        //只有创造模式才能用 F 在生存背包与创造背包之间切换
+        if (creative && KeyBindings.PlayerBackpackScreenChange.wasJustPressed()) {
             if (this.currentTopPanel == getInventoryUIPanel()) {
                 this.setCurrentTopPanel(getCreateTabUIPanel());
             }
             else if (this.currentTopPanel == getCreateTabUIPanel()) {
                 this.setCurrentTopPanel(getInventoryUIPanel());
             }
+        }
+        //生存模式不允许停留在创造背包面板（例如编辑器中修改了模式）
+        if (!creative && this.currentTopPanel == getCreateTabUIPanel()) {
+            this.setCurrentTopPanel(getInventoryUIPanel());
         }
 
         super.update(delta);

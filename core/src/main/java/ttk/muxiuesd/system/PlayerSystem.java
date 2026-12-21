@@ -31,6 +31,7 @@ import ttk.muxiuesd.world.block.abs.Block;
 import ttk.muxiuesd.world.block.instance.BlockAir;
 import ttk.muxiuesd.world.block.instance.BlockWater;
 import ttk.muxiuesd.world.entity.ItemEntity;
+import ttk.muxiuesd.world.entity.player.GameMode;
 import ttk.muxiuesd.world.entity.player.Player;
 import ttk.muxiuesd.world.entity.player.PlayerDebugger;
 import ttk.muxiuesd.world.item.ItemStack;
@@ -108,10 +109,13 @@ public class PlayerSystem extends WorldSystem implements Tickable {
     public void placePlayerAtInitialPosition (Vector2 spawn) {
         if (this.playerLoaded) {
             //读档位置已由玩家数据读出，保持不动（初始区块由预加载加载）
+            //同步上一 tick 位置，避免首帧插值从 (0,0) 拖回读档位置
+            this.player.syncPrevPosition();
             return;
         }
         //首次进入 → 设置到出生点（初始区块由预加载加载）
         this.player.setPosition(spawn.x, spawn.y);
+        this.player.syncPrevPosition();
     }
 
     @Override
@@ -122,13 +126,6 @@ public class PlayerSystem extends WorldSystem implements Tickable {
         Player player = this.getPlayer();
         //玩家同样遵守实体活跃规则：在静默组中（新加入尚未到下一 tick 判定）时不写任何玩家状态
         if (player == null || this.getManager().getSystem(EntitySystem.class).getIncationEntity().contains(player, true)) return;
-        player.setUsingItem(false);
-
-        if (player.isDeath()) {
-            EventBus.post(EventTypes.PLAYER_DEATH, new EventPosterPlayerDeath(getWorld(), player));
-            this.remakePlayer();
-            return;
-        }
         //玩家速度计算
         ChunkSystem cs = getManager().getSystem(ChunkSystem.class);
         Vector2 playerCenter = this.player.getCenterPos();
@@ -147,8 +144,6 @@ public class PlayerSystem extends WorldSystem implements Tickable {
                 player.getScale(), MathUtils.random(0, 360), 2f);
         }
 
-        this.handleInput(delta);
-
         //玩家行走脚下粒子（移速越快脚步越密集、粒子越多）
         this.emitFootstepParticle(player, cs);
 
@@ -163,8 +158,17 @@ public class PlayerSystem extends WorldSystem implements Tickable {
     public void tick (World world, float delta) {
         Player curPlayer = this.getPlayer();
         //玩家同样遵守实体活跃规则：静默期间不写加速度（新玩家第一个 tick 时 PlayerSystem 先于 EntitySystem 执行）
-        if (curPlayer == null || curPlayer.isDeath()
+        if (curPlayer == null
             || this.getManager().getSystem(EntitySystem.class).getIncationEntity().contains(curPlayer, true)) return;
+
+        curPlayer.setUsingItem(false);
+        if (curPlayer.isDeath()) {
+            EventBus.post(EventTypes.PLAYER_DEATH, new EventPosterPlayerDeath(getWorld(), curPlayer));
+            this.remakePlayer();
+            return;
+        }
+
+        this.handleInput(delta);
 
         float moveInputX = 0f;
         float moveInputY = 0f;
@@ -271,6 +275,10 @@ public class PlayerSystem extends WorldSystem implements Tickable {
 
         //键盘操作：只要在 HUD 屏幕就可执行（不受鼠标是否悬停 UI 影响，保证移动等键盘操作不被 UI 阻塞）
         if (isHUD) {
+            //切换游戏模式（生存模式 <-> 创造模式）
+            if (KeyBindings.PlayerSwitchGameMode.wasJustPressed()) {
+                this.switchGameMode(curPlayer);
+            }
             if (KeyBindings.PlayerDropItem.wasJustPressed()) {
                 curPlayer.dropItem(curPlayer.getHandIndex(), 1);
             }
@@ -287,16 +295,31 @@ public class PlayerSystem extends WorldSystem implements Tickable {
     }
 
     /**
+     * 切换玩家游戏模式（生存模式 <-> 创造模式）
+     * */
+    public void switchGameMode (Player player) {
+        if (player == null) return;
+        GameMode newGameMode = player.getGameMode() == GameMode.SURVIVAL
+            ? GameMode.CREATIVE
+            : GameMode.SURVIVAL;
+        player.setGameMode(newGameMode);
+        Log.print(TAG(), "玩家切换游戏模式：" + newGameMode.getDisplayName());
+    }
+
+    /**
      * 玩家重开
      * */
     private void remakePlayer () {
         //移除旧的玩家实体
         Player oldPlayer = this.getPlayer();
+        GameMode oldGameMode = oldPlayer.getGameMode();
         EntitySystem es = getManager().getSystem(EntitySystem.class);
         es.remove(oldPlayer);
 
         //生成新的玩家实体
         Player newPlayer = Entities.PLAYER.create(getWorld());
+        //重生后保留原来的游戏模式
+        newPlayer.setGameMode(oldGameMode);
         newPlayer.setEntitySystem(es);
         this.setPlayer(newPlayer);
 
@@ -325,6 +348,8 @@ public class PlayerSystem extends WorldSystem implements Tickable {
         cs.loadChunkBlocking(cs.getChunkPos(spawn.x, spawn.y));
         //防御：万一出生点不在可站立位置，向上找安全处兜底
         this.ensureSafeSpawnPosition();
+        //传送后同步上一 tick 位置，避免插值从传送前的位置拖到出生点
+        player.syncPrevPosition();
     }
 
     /**

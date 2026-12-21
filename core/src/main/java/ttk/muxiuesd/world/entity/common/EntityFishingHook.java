@@ -5,7 +5,6 @@ import com.badlogic.gdx.math.Vector2;
 import game.muxiuesd.bedrockcore.util.TaskTimer;
 import game.muxiuesd.bedrockcore.util.Timer;
 import ttk.muxiuesd.registry.ParticleEmitters;
-import ttk.muxiuesd.registry.PropertyTypes;
 import ttk.muxiuesd.system.ChunkSystem;
 import ttk.muxiuesd.system.ParticleSystem;
 import ttk.muxiuesd.util.Direction;
@@ -14,8 +13,8 @@ import ttk.muxiuesd.world.block.instance.BlockWater;
 import ttk.muxiuesd.world.entity.EntityType;
 import ttk.muxiuesd.world.entity.abs.Entity;
 import ttk.muxiuesd.world.entity.abs.LivingEntity;
-import ttk.muxiuesd.world.hitbox.Hitbox;
 import ttk.muxiuesd.world.item.ItemStack;
+import ttk.muxiuesd.world.item.common.ItemFishPole;
 
 /**
  * 鱼钩实体
@@ -30,10 +29,12 @@ public class EntityFishingHook extends Entity<EntityFishingHook> {
     private Timer<?> bubbleEmitTimer;
     private Vector2 positionOffset;
     private float cycle;
-    public boolean isReturning;
+    private boolean isReturning;
 
     /// 抛射/回收速度（世界单位/秒）
     private static final float THROW_SPEED = 6f;
+    /// 收回到达判定的距离容差
+    private static final float RETURN_EPS = 0.0001f;
 
 
     public EntityFishingHook(World world, EntityType<?> entityType) {
@@ -61,63 +62,120 @@ public class EntityFishingHook extends Entity<EntityFishingHook> {
 
     @Override
     public void update (float delta) {
-        if (this.moveTimer != null && !this.moveTimer.isReady()) {
-            //抛钩移动
-            this.throwMovement(delta);
-            //throwMovement 撞墙时会置空 moveTimer，需要重新检查再更新计时器
-            if (this.moveTimer != null) {
-                this.moveTimer.update(delta);
-            }
-        }else {
-            setOnGround(true);
+        //表现层：水中漂浮与气泡（逻辑位置在tick里推进）
+        if (this.moveTimer == null || this.moveTimer.isReady()) {
             if (this.cs != null && this.cs.getBlock(getX(), getY()) instanceof BlockWater) {
-                //只有鱼钩在水中才上下漂浮和产生气泡粒子
                 this.cycle += delta / 2;
                 if (this.cycle > 1f) this.cycle -= 1f;
                 this.positionOffset.set(0, MathUtils.sin(MathUtils.PI2 * this.cycle) * 0.15f);
-                //鱼钩在水中产生气泡粒子
                 this.bubbleEmitTimer.update(delta);
                 this.bubbleEmitTimer.isReady();
             }
         }
-        //在收杆返回途中
-        if (this.isReturning) {
-            this.returningMovement(delta);
-            Hitbox hookHitbox = getBodyHitbox();
-            Hitbox ownerHitbox = this.getOwner().getBodyHitbox();
-            if (hookHitbox.checkCollision(ownerHitbox)) {
-                this.removeSelf();
-                //this.getPole().isCasting = false;
-                this.getPole().getProperty().add(PropertyTypes.ITEM_ON_USING, false);
-                return;
-            }
-        }
-
         super.update(delta);
     }
 
-    /**
-     * 抛钩移动
-     * */
-    private void throwMovement (float delta) {
-        setVelocity(this.throwDirection, getSpeed());
-        positionChange(delta);
-        //撞墙则停止抛钩（鱼钩不能穿墙）；cs 未设置时跳过墙体检测
-        if (this.cs != null && this.cs.getWall(getX(), getY()) != null) {
-            this.moveTimer = null;
+    @Override
+    public void tick (World world, float delta) {
+        super.tick(world, delta);
+
+        if (this.isReturning) {
+            this.returningMovement(delta);
+            return;
+        }
+
+        //持有者失效（死亡/为空）时鱼钩直接结束并清理鱼竿状态
+        if (this.owner == null || this.owner.isDeath()) {
+            this.finishHook();
+            return;
+        }
+
+        if (this.moveTimer != null && !this.moveTimer.isReady()) {
+            //抛钩移动：只设置速度，位移与撞墙由 GroundEntityCollisionSystem 统一处理
+            this.throwMovement();
+            //撞墙时 onWallCollision 会置空 moveTimer，需要重新检查再更新计时器
+            if (this.moveTimer != null) {
+                this.moveTimer.update(delta);
+            }
+        }else {
+            //抛钩计时结束：停在原地等待收杆，清零速度避免被统一碰撞系统继续移动
+            setOnGround(true);
+            setVelocity(0f, 0f);
+            clearAcceleration();
         }
     }
 
     /**
-     * 返回移动
+     * 抛钩移动：只设置抛出方向与速度，实际位移和墙体碰撞由统一碰撞流程处理
+     * */
+    private void throwMovement () {
+        if (this.throwDirection != null) {
+            setVelocity(this.throwDirection, getSpeed());
+        }
+    }
+
+    /**
+     * 返回移动：不清除碰撞箱已由 {@link #startReturning()} 移除，这里不受墙体与其他实体阻挡，
+     * 每 tick 朝持有者当前位置追踪，并用“距离 <= 本 tick 步长”判定回到持有者
      * */
     private void returningMovement (float delta) {
-        Direction dir = new Direction(getCenterPos(), this.getOwner().getCenterPos());
+        if (this.owner == null || this.owner.isDeath()) {
+            this.finishHook();
+            return;
+        }
+        Vector2 center = this.getCenterPos();
+        Vector2 ownerCenter = this.owner.getCenterPos();
+        float distance = center.dst(ownerCenter);
+        float step = this.getSpeed() * delta;
+        if (distance <= step + RETURN_EPS) {
+            this.finishHook();
+            return;
+        }
+        Direction dir = new Direction(center, ownerCenter);
         setVelocity(dir, getSpeed());
         positionChange(delta);
-        //撞墙则停止回收（鱼钩卡在墙边，等玩家再次操作）；cs 未设置时跳过墙体检测
-        if (this.cs != null && this.cs.getWall(getX(), getY()) != null) {
-            this.isReturning = false;
+    }
+
+    /**
+     * 开始收回：立即移除全部碰撞箱，之后不再参与任何碰撞检测
+     * */
+    public void startReturning () {
+        this.isReturning = true;
+        this.moveTimer = null;
+        this.setOnGround(false);
+        this.getHitboxHolder().clearBoxes();
+    }
+
+    public boolean isReturning () {
+        return this.isReturning;
+    }
+
+    @Override
+    public boolean onWallCollision () {
+        //抛出中撞墙：停在墙表面（分离已由碰撞系统完成），结束抛出等待收杆
+        this.moveTimer = null;
+        this.setVelocity(0f, 0f);
+        this.clearAcceleration();
+        return false;
+    }
+
+    @Override
+    public boolean canBePushed () {
+        //鱼钩参与碰撞检测，但不参与实体间推挤
+        return false;
+    }
+
+    /**
+     * 结束鱼钩并清理鱼竿上的本鱼钩状态
+     * */
+    public void finishHook () {
+        this.isReturning = false;
+        this.moveTimer = null;
+        this.setVelocity(0f, 0f);
+        this.clearAcceleration();
+        this.removeSelf();
+        if (this.poleStack != null && this.poleStack.getItem() instanceof ItemFishPole fishPole) {
+            fishPole.onHookFinished(this.poleStack, this);
         }
     }
 

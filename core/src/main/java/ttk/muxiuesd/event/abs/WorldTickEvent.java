@@ -5,11 +5,11 @@ import ttk.muxiuesd.world.World;
 
 public abstract class WorldTickEvent implements Event{
     /**
-     * 世界每帧更新事件
+     * 世界逻辑 tick 事件
      * <p>
-     * 由 {@code TimeSystem.update} 每帧派发一次，<b>不是</b>每个逻辑帧一次——
-     * 逻辑帧一帧可能连跑好几步，跟着逻辑帧发会把订阅者连调好几次
-     * @param delta 这一帧的真实时间（秒）
+     * 由 {@code TimeSystem.tick} 每个逻辑步派发一次（与 mod 的 {@code callWorldTickEvent} 语义一致），
+     * 一帧连跑多步时会派发多次
+     * @param delta 这一步的固定步长（秒，等于 tickSpan）
      * */
     public abstract void tick (World world, float delta);
 }

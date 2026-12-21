@@ -79,6 +79,11 @@ public abstract class Enemy<E extends Enemy<E>> extends PathFindingEntity<E> {
         //默认以玩家为攻击目标
         Player player = es.getPlayer();
         if (player == null) return;
+        //创造模式玩家不会被追踪：已有目标也要清掉，让敌人回到休息/游走状态
+        if (player.isCreative()) {
+            this.setCurTarget(null);
+            return;
+        }
         //玩家死亡就跳过
         if (player.isDeath()) return;
         //需要在视野范围才跟踪玩家
@@ -122,6 +127,7 @@ public abstract class Enemy<E extends Enemy<E>> extends PathFindingEntity<E> {
     public void meleeAttack (float delta, EntitySystem es) {
         Entity<?> target = this.checkAttackAvailable(delta);
         if (target == null) return;
+        if (this.isInvalidTarget(target)) return;
         //只有活物才能被攻击
         if (!(target instanceof LivingEntity<?> livingTarget)) return;
         livingTarget.applyDamage(DamageTypes.MELEE, this);
@@ -150,8 +156,8 @@ public abstract class Enemy<E extends Enemy<E>> extends PathFindingEntity<E> {
         this.attackTimer.update(delta);
 
         Entity<?> target = this.getCurTarget();
-        //无目标或目标已死亡不攻击
-        if (target == null || (target instanceof LivingEntity<?> livingEntity && livingEntity.isDeath())) {
+        //无目标、目标已死亡或目标不可选（如创造模式玩家）不攻击
+        if (this.isInvalidTarget(target)) {
             return null;
         }
         float distance = Util.getDistance(this, target);
@@ -194,13 +200,18 @@ public abstract class Enemy<E extends Enemy<E>> extends PathFindingEntity<E> {
      * 是否有攻击目标
      * */
     public boolean hasTarget () {
-        if (this.curTarget == null) return false;
+        return !this.isInvalidTarget(this.curTarget);
+    }
 
-        if (this.curTarget instanceof LivingEntity<?> livingEntityTarget) {
-            return !livingEntityTarget.isDeath();
-        }
-
-        return true;
+    /**
+     * 目标是否不可选
+     * <p>
+     * 空目标、已死亡的活物、以及创造模式玩家（不追踪、不攻击、不受伤）都视为不可选
+     */
+    protected boolean isInvalidTarget (Entity<?> target) {
+        if (target == null) return true;
+        if (target instanceof LivingEntity<?> livingEntity && livingEntity.isDeath()) return true;
+        return target instanceof Player player && player.isCreative();
     }
 
     /**

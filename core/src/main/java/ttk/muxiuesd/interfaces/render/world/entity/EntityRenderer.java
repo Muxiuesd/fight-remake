@@ -64,11 +64,10 @@ public interface EntityRenderer<T extends Entity<?>> {
      * 直接使用实体当前的状态来作为渲染上下文参数
      * */
     default EntityRenderer.Context getContext (T entity) {
-        Vector2 position = entity.getPosition();
         Vector2 origin = entity.getOrigin();
         Vector2 scale = entity.getScale();
         return getContext(
-            position.x, position.y,
+            entity.getRenderX(), entity.getRenderY(),
             entity.getWidth(), entity.getHeight(),
             origin.x, origin.y,
             scale.x, scale.y,

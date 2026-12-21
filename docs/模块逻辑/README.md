@@ -18,7 +18,7 @@
 
 | # | 文件 | 覆盖范围 | 主要上游 | 主要下游 |
 |---|---|---|---|---|
-| 01 | [01-启动与框架层.md](01-启动与框架层.md) | `Lwjgl3Launcher`、`FightCore`、`GameCore`、屏幕切换、每帧三段 | 操作系统 / libGDX | 全部模块 |
+| 01 | [01-启动与框架层.md](01-启动与框架层.md) | `Lwjgl3Launcher`、`FightCore`、`GameCore`、屏幕切换、每 tick 与每帧时序 | 操作系统 / libGDX | 全部模块 |
 | 02 | [02-注册与数据模型.md](02-注册与数据模型.md) | `Registries`、`Identifier`、`Blocks`/`Items` 注册、Property、`ICatData` | 01 启动 | 05/06/08/12 |
 | 03 | [03-系统管理器与时间轴.md](03-系统管理器与时间轴.md) | `SystemManager`、`GameSystemManager`、`TimeSystem`、`TaskTimer` | 01/04 | 全部世界系统 |
 | 04 | [04-世界与生命周期.md](04-世界与生命周期.md) | `World`、`MainWorld`、`WorldInfoTypes`、进入/退出世界 | 01/03 | 05/07/12 |
