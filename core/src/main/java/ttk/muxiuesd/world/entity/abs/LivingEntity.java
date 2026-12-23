@@ -6,6 +6,7 @@ import com.badlogic.gdx.utils.Array;
 import game.muxiuesd.bedrockcore.serialization.Codec;
 import game.muxiuesd.bedrockcore.util.TaskTimer;
 import ttk.muxiuesd.Fight;
+import ttk.muxiuesd.audio.SoundGroup;
 import ttk.muxiuesd.interfaces.world.entity.state.LivingEntityState;
 import ttk.muxiuesd.registry.Pools;
 import ttk.muxiuesd.registry.PropertyTypes;
@@ -17,6 +18,8 @@ import ttk.muxiuesd.system.EntitySystem;
 import ttk.muxiuesd.util.Direction;
 import ttk.muxiuesd.world.World;
 import ttk.muxiuesd.world.block.abs.Block;
+import ttk.muxiuesd.world.block.instance.BlockAir;
+import ttk.muxiuesd.world.block.instance.BlockWater;
 import ttk.muxiuesd.world.cat.CatInt;
 import ttk.muxiuesd.world.cat.CatsHolder;
 import ttk.muxiuesd.world.entity.Backpack;
@@ -38,6 +41,8 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     public static final float ATTACK_SPAN = 0.03f;   //受攻击状态维持时间
     public static final float SWING_HAND_TIME = 0.2f; //挥手一次所用的时间
     public static final float KNOCKBACK_DURATION = 0.4f;  //击退持续时间
+    private static final float WALK_STEP_DISTANCE = 2f;   //每走约多少格播放一次脚步音
+    private static final float MIN_WALK_SPEED = 0.03f;    //低于该实际速度视为没有行走（按 delta 折算为每 tick 位移）
 
     /**
      * 装备背包的容量（装备容器有几个格）
@@ -72,6 +77,7 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     private float maxSwingHandDegree;       //最大挥手角度
     private TaskTimer knockbackTimer;       //击退持续时间计时器
     private boolean knockbackActive;        //是否处于击退中（与计时器状态解耦，isReady 的归零副作用不影响击退判定）
+    private float walkSoundProgress = 1f;    //距下一次脚步音的累计进度，达到 1 播放后归零，1 表示可立即播放
 
     public LivingEntity (World world, EntityType<?> entityType) {
         this(world, entityType, 10, 10);
@@ -226,6 +232,55 @@ public abstract class LivingEntity<T extends LivingEntity<T>> extends Entity<T> 
     @Override
     public boolean isKnockback () {
         return this.knockbackActive;
+    }
+
+    /**
+     * 更新行走音效
+     * <p>
+     * 由 {@link ttk.muxiuesd.system.GroundEntityCollisionSystem} 在完成本 tick 的位移与碰撞修正后调用：
+     * 以相对上一逻辑帧的实际位移作为移动判定（贴墙时净位移为零不会累积），
+     * 按实际位移累计进度，累计满一次步距后播放并归零。
+     * 依赖 EntitySystem 在 tick 开头同步上一帧位置，且活物实体的行走位移经由碰撞系统完成
+     * */
+    public void updateWalkSound (float delta) {
+        if (this.isDeath() || this.isKnockback()) {
+            this.stopWalkSound();
+            return;
+        }
+        float movedX = this.getX() - this.getPrevX();
+        float movedY = this.getY() - this.getPrevY();
+        float movedDistance = (float) Math.sqrt(movedX * movedX + movedY * movedY);
+        if (movedDistance <= MIN_WALK_SPEED * delta) {
+            this.stopWalkSound();
+            return;
+        }
+        if (this.walkSoundProgress < 1f) {
+            this.walkSoundProgress = Math.min(1f, this.walkSoundProgress + movedDistance / WALK_STEP_DISTANCE);
+        }
+        if (this.walkSoundProgress < 1f) return;
+        SoundGroup walkGroup = this.getWalkSoundGroup();
+        if (walkGroup == null) return;
+        this.playSound(walkGroup.random());
+        this.walkSoundProgress = 0f;
+    }
+
+    /**
+     * 重置脚步音进度，使实体下次移动时可以立即出声
+     * */
+    public void stopWalkSound () {
+        this.walkSoundProgress = 1f;
+    }
+
+    /**
+     * 取实体中心所在方块（脚下地表）的走路音效组
+     * */
+    private SoundGroup getWalkSoundGroup () {
+        if (this.getEntitySystem() == null) return null;
+        Vector2 center = this.getCenterPos();
+        Block block = this.getEntitySystem().getWorld().getSystem(ChunkSystem.class)
+            .getBlock(center.x, center.y);
+        if (block == null || block instanceof BlockAir || block instanceof BlockWater) return null;
+        return block.getProperty().getSounds().getWalkGroup();
     }
 
     /**

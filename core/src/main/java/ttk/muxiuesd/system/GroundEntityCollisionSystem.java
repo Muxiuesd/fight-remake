@@ -9,6 +9,7 @@ import ttk.muxiuesd.util.ChunkPosition;
 import ttk.muxiuesd.world.World;
 import ttk.muxiuesd.world.chunk.Chunk;
 import ttk.muxiuesd.world.entity.abs.Entity;
+import ttk.muxiuesd.world.entity.abs.LivingEntity;
 import ttk.muxiuesd.world.hitbox.Hitbox;
 import ttk.muxiuesd.world.hitbox.RectHitbox;
 import ttk.muxiuesd.world.wall.Wall;
@@ -64,6 +65,14 @@ public class GroundEntityCollisionSystem extends WorldSystem implements Tickable
         for (Entity<?> entity : es.getUpdatableEntity()) {
             if (!entity.hasHitbox()) continue;
             this.checkEntityWithWallCollisions(entity, delta);
+        }
+
+        // 走路音效按碰撞修正后的实际位移累计：本系统 tick 晚于 EntitySystem，
+        // prev 位置已在 EntitySystem.tick 开头同步，此时位置差即本 tick 的真实移动
+        for (Entity<?> entity : es.getUpdatableEntity()) {
+            if (entity instanceof LivingEntity<?> livingEntity) {
+                livingEntity.updateWalkSound(delta);
+            }
         }
     }
 

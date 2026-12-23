@@ -471,6 +471,9 @@ public class EntitySystem extends WorldSystem implements IWorldGroundEntityRende
      * 静默实体
      * */
     private void deactivateEntity (Entity<?> entity) {
+        if (entity instanceof LivingEntity<?> livingEntity) {
+            livingEntity.stopWalkSound();
+        }
         if (!this.incationEntity.contains(entity, true)) {
             this.incationEntity.add(entity);
         }

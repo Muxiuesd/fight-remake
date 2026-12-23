@@ -22,6 +22,7 @@ import java.util.Objects;
 /**
  * 游戏内的音效系统
  * */
+@Deprecated
 public class SoundEffectSystem extends WorldSystem {
     public final String TAG = this.getClass().getName();
 
