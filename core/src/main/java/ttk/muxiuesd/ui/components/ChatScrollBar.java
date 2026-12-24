@@ -7,7 +7,8 @@ import ttk.muxiuesd.util.Util;
 
 /**
  * 聊天历史滚动条的鼠标交互区域。
- * <p>只挂在聊天输入界面上，轨道位置、滑块外观和滚动逻辑都由 {@link ChatHudOverlay} 负责。
+ * <p>只挂在聊天输入界面上；历史没有超出可显示窗口时，由聊天屏幕将它从组件中移除，
+ * 此时它不接收更新、绘制或交互。轨道位置、滑块外观和滚动逻辑都由 {@link ChatHudOverlay} 负责。
  * 本组件提供一个比3像素宽的滑块更大的命中区域，把按下和拖动转换为滚动偏移。
  * 真正的滚动条绘制由消息栏完成，不使用{@link UIComponent}自带的形状渲染。
  */
@@ -19,18 +20,15 @@ public class ChatScrollBar extends UIComponent {
     public ChatScrollBar (ChatHudOverlay chatHudOverlay) {
         super(0f, 0f, chatHudOverlay.getScrollBarHitWidth(), 0f, new GridPoint2(1, 1));
         this.chatHudOverlay = chatHudOverlay;
-        //由update按消息数量切换，HUD上没有本组件，滚动条也只属于聊天输入界面。
-        this.setVisible(false);
-        this.setEnabled(false);
     }
 
     @Override
     public void update (float delta) {
-        boolean scrollBarVisible = this.chatHudOverlay.isScrollBarVisible();
-        this.setVisible(scrollBarVisible);
-        this.setEnabled(scrollBarVisible);
-        if (!scrollBarVisible) return;
+        this.updateBounds();
+    }
 
+    /** 按消息栏当前的滚动条位置和可用轨道刷新命中区域。只在滚动条已挂载时调用。 */
+    public void updateBounds () {
         this.setPosition(this.chatHudOverlay.getScrollBarHitX(), this.chatHudOverlay.getScrollBarTrackBottom());
         this.setSize(this.chatHudOverlay.getScrollBarHitWidth(), this.chatHudOverlay.getScrollBarTrackHeight());
     }

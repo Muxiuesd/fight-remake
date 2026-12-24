@@ -42,10 +42,7 @@ public class ChatSystem extends WorldSystem implements Tickable {
         this.chatScreen = new ChatUIScreen(this);
 
         this.hudOverlay = new ChatHudOverlay(this);
-        OrthographicCamera camera = GUICamera.INSTANCE.getCamera();
-        this.hudOverlay.resize(camera.viewportWidth, camera.viewportHeight);
-        PlayerHUDUIScreen hudScreen = PlayerSystem.PLAYER_HUD_SCREEN;
-        if (hudScreen != null) hudScreen.addComponent(this.hudOverlay);
+        this.syncHudOverlayAttachment();
 
         TimeSystem timeSystem = this.getManager().getSystem(TimeSystem.class);
         if (timeSystem != null) timeSystem.add(this);
@@ -94,6 +91,7 @@ public class ChatSystem extends WorldSystem implements Tickable {
 
         if (guiSystem.getCurScreen() != PlayerSystem.PLAYER_HUD_SCREEN) return;
         this.remainingDisplaySeconds = Math.max(0f, this.remainingDisplaySeconds - delta);
+        this.syncHudOverlayAttachment();
     }
 
     /**
@@ -114,6 +112,31 @@ public class ChatSystem extends WorldSystem implements Tickable {
         }
         this.remainingDisplaySeconds = MESSAGE_DISPLAY_SECONDS;
         this.revision++;
+        this.syncHudOverlayAttachment();
+    }
+
+    /**
+     * 按HUD消息栏当前是否应该显示，把它挂到HUD屏幕上或真正从HUD屏幕移除。
+     * <p>HUD屏幕的组件增删默认到下一次屏幕更新才结算；这里立即结算，
+     * 让新消息从当前帧起可见，也让显示时间结束的当帧起组件就不再属于HUD。
+     */
+    private void syncHudOverlayAttachment () {
+        PlayerHUDUIScreen hudScreen = PlayerSystem.PLAYER_HUD_SCREEN;
+        if (this.hudOverlay == null || hudScreen == null) return;
+
+        boolean shouldShow = !this.messages.isEmpty() && this.remainingDisplaySeconds > 0f;
+        boolean attached = hudScreen.hasComponent(this.hudOverlay);
+        if (shouldShow == attached) return;
+
+        if (shouldShow) {
+            //HUD未挂载本组件时不会收到resize，重新挂载前按当前视口刷新尺寸。
+            OrthographicCamera camera = GUICamera.INSTANCE.getCamera();
+            this.hudOverlay.resize(camera.viewportWidth, camera.viewportHeight);
+            hudScreen.addComponent(this.hudOverlay);
+        } else {
+            hudScreen.removeComponent(this.hudOverlay);
+        }
+        hudScreen.handleDelayEvents();
     }
 
     /**
@@ -160,5 +183,6 @@ public class ChatSystem extends WorldSystem implements Tickable {
         this.openRequested = false;
         this.remainingDisplaySeconds = 0f;
         this.messages.clear();
+        this.syncHudOverlayAttachment();
     }
 }

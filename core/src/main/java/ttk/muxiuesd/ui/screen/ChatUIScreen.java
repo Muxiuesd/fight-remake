@@ -34,6 +34,8 @@ public class ChatUIScreen extends FightUIScreen {
     private boolean submitRequested;
     private boolean cancelRequested;
     private String submittedText;
+    /** 本屏幕当前是否已由GUISystem显示；隐藏时不会按聊天内容重新挂载滚动条。 */
+    private boolean shown;
 
 
     public ChatUIScreen (ChatSystem chatSystem) {
@@ -50,7 +52,6 @@ public class ChatUIScreen extends FightUIScreen {
 
         this.addComponent(this.chatHudOverlay);
         this.addComponent(this.inputTextField);
-        this.addComponent(this.chatScrollBar);
 
         //文本框加入延迟队列后再移除，使其立即绑定到本屏幕；打开时焦点组件才能转发输入。
         this.handleDelayEvents();
@@ -58,13 +59,22 @@ public class ChatUIScreen extends FightUIScreen {
 
     @Override
     public void show () {
+        this.shown = true;
         this.clearRequestState();
         this.inputTextField.setText("");
         this.inputTextField.setTipText(Text.ofText(Fight.ID("chat_input_tip")).getString());
         super.show();
         //super.show会按最新GUI视口resize，重置滚动放在其后才能用本次窗口宽度计算最新位置。
         this.chatHudOverlay.resetScroll();
+        this.syncChatScrollBarAttachment();
         this.setFocusComponent(this.inputTextField);
+    }
+
+    @Override
+    public void hide () {
+        this.shown = false;
+        this.syncChatScrollBarAttachment();
+        super.hide();
     }
 
     @Override
@@ -75,11 +85,14 @@ public class ChatUIScreen extends FightUIScreen {
         float fieldWidth = Math.max(0f, width - SIDE_MARGIN * 2f);
         this.inputTextField.setSize(fieldWidth, TEXT_FIELD_UI_HEIGHT);
         this.inputTextField.setPosition(-fieldWidth / 2f, -height / 2f + BOTTOM_MARGIN);
+        this.syncChatScrollBarAttachment();
     }
 
     @Override
     public void update (float delta) {
+        this.syncChatScrollBarAttachment();
         super.update(delta);
+        this.syncChatScrollBarAttachment();
         //空白点击等操作会清除屏幕焦点；聊天界面要求文本框始终聚焦。
         if (this.getFocusComponent() != this.inputTextField) {
             this.setFocusComponent(this.inputTextField);
@@ -166,6 +179,35 @@ public class ChatUIScreen extends FightUIScreen {
         //焦点在输入框时，UIScreen只会把滚轮转发给它；历史滚动必须直接交给消息栏。
         this.chatHudOverlay.scrollByWheel(amountY);
         return true;
+    }
+
+    /**
+     * 让滚动条组件是否属于本屏幕与它当前是否应该出现保持一致。
+     * <p>没有消息、内容未超过可显示窗口、视口高度不足或聊天屏幕已隐藏时，组件会真正从
+     * 组件集合中移除；之后再次需要时重新加入。UIScreen的增删默认延迟到下一次update，
+     * 这里立即结算，避免不必要时还保留一个只切换visible/enabled的组件。
+     */
+    private void syncChatScrollBarAttachment () {
+        boolean required = this.shown && this.chatHudOverlay.isScrollBarVisible();
+        boolean attached = this.hasComponent(this.chatScrollBar);
+        if (required == attached) {
+            if (attached) this.chatScrollBar.updateBounds();
+            return;
+        }
+
+        if (required) {
+            this.chatScrollBar.updateBounds();
+            this.chatScrollBar.setVisible(true);
+            this.chatScrollBar.setEnabled(true);
+            this.addComponent(this.chatScrollBar);
+        } else {
+            this.chatScrollBar.setMouseOver(false);
+            this.chatScrollBar.setClicked(false);
+            this.chatScrollBar.setVisible(false);
+            this.chatScrollBar.setEnabled(false);
+            this.removeComponent(this.chatScrollBar);
+        }
+        this.handleDelayEvents();
     }
 
     /**记录一次提交请求，并保存此刻输入框里的完整文本。*/
