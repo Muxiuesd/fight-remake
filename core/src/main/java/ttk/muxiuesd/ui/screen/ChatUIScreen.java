@@ -8,6 +8,7 @@ import ttk.muxiuesd.registry.Fonts;
 import ttk.muxiuesd.system.ChatSystem;
 import ttk.muxiuesd.ui.abs.FightUIScreen;
 import ttk.muxiuesd.ui.components.ChatHudOverlay;
+import ttk.muxiuesd.ui.components.ChatScrollBar;
 import ttk.muxiuesd.ui.components.FightUITextField;
 import ttk.muxiuesd.ui.text.Text;
 import ttk.muxiuesd.util.Util;
@@ -22,8 +23,11 @@ public class ChatUIScreen extends FightUIScreen {
     private static final float BOTTOM_MARGIN = 8f;
     private static final float TEXT_FIELD_UI_HEIGHT = 14f;
     private static final float DIM_ALPHA = 0.45f;
+    /// 聊天输入框独立的字符数上限，不影响其他文本输入框
+    private static final int CHAT_INPUT_MAX_LENGTH = 256;
 
     private ChatHudOverlay chatHudOverlay;
+    private ChatScrollBar chatScrollBar;
     private FightUITextField inputTextField;
     private float viewportWidth;
     private float viewportHeight;
@@ -35,15 +39,18 @@ public class ChatUIScreen extends FightUIScreen {
     public ChatUIScreen (ChatSystem chatSystem) {
         //聊天界面独占输入，底层会暂停所有游戏按键绑定并拦截世界输入事件。
         this.setInputCaptured(true);
-        this.chatHudOverlay = new ChatHudOverlay(chatSystem);
+        this.chatHudOverlay = new ChatHudOverlay(chatSystem, true);
+        this.chatScrollBar = new ChatScrollBar(this.chatHudOverlay);
 
         //聊天界面也要立即显示消息记录，包括此前已超时隐藏在HUD消息栏中的记录。
         //消息栏只负责展示，记录仍由ChatSystem统一持有。
         this.inputTextField = new FightUITextField(100f, TEXT_FIELD_UI_HEIGHT, Fonts.MC);
+        this.inputTextField.setMaxLength(CHAT_INPUT_MAX_LENGTH);
         this.inputTextField.setPadding(2f, 2f);
 
         this.addComponent(this.chatHudOverlay);
         this.addComponent(this.inputTextField);
+        this.addComponent(this.chatScrollBar);
 
         //文本框加入延迟队列后再移除，使其立即绑定到本屏幕；打开时焦点组件才能转发输入。
         this.handleDelayEvents();
@@ -55,6 +62,8 @@ public class ChatUIScreen extends FightUIScreen {
         this.inputTextField.setText("");
         this.inputTextField.setTipText(Text.ofText(Fight.ID("chat_input_tip")).getString());
         super.show();
+        //super.show会按最新GUI视口resize，重置滚动放在其后才能用本次窗口宽度计算最新位置。
+        this.chatHudOverlay.resetScroll();
         this.setFocusComponent(this.inputTextField);
     }
 
@@ -154,7 +163,8 @@ public class ChatUIScreen extends FightUIScreen {
 
     @Override
     public boolean scrolled (float amountX, float amountY) {
-        super.scrolled(amountX, amountY);
+        //焦点在输入框时，UIScreen只会把滚轮转发给它；历史滚动必须直接交给消息栏。
+        this.chatHudOverlay.scrollByWheel(amountY);
         return true;
     }
 

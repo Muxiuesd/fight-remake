@@ -21,7 +21,8 @@ import ttk.muxiuesd.world.World;
  * 继续被其他系统读取。
  */
 public class ChatSystem extends WorldSystem implements Tickable {
-    public static final int MAX_MESSAGES = 10;
+    /** 每个世界保存的聊天消息上限，超过时丢弃最旧的一条。 */
+    public static final int MAX_MESSAGES = 128;
     public static final float MESSAGE_DISPLAY_SECONDS = 5f;
     public static final String DEFAULT_SENDER = "Player";
 
