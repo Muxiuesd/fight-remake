@@ -1,5 +1,6 @@
 package game.muxiuesd.bedrockcore.app.ui.components;
 
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
@@ -20,6 +21,20 @@ import ttk.muxiuesd.util.Util;
  * 大部分逻辑由AI编写
  * */
 public class UITextField extends UIComponent {
+    /// 长按退格的重复节奏：首次删除后先等待，再按逐渐缩短的间隔连续删除
+    private static final float BACKSPACE_INITIAL_REPEAT_DELAY = 0.4f;
+    private static final float BACKSPACE_INITIAL_REPEAT_INTERVAL = 0.10f;
+    private static final float BACKSPACE_REPEAT_INTERVAL_STEP = 0.01f;
+    private static final float BACKSPACE_MIN_REPEAT_INTERVAL = 0.03f;
+
+    /// 光标宽度及其相对文本起点的偏移，水平滚动时需要为完整的光标留出空间
+    private static final float CURSOR_WIDTH = 2f;
+    private static final float CURSOR_X_OFFSET = 0.5f;
+
+    /// 超过最大字符数时，光标变红提醒的持续时间（秒）和颜色
+    private static final float MAX_LENGTH_WARNING_DURATION = 0.3f;
+    private static final Color MAX_LENGTH_WARNING_COLOR = new Color(1f, 0.2f, 0.2f, 1f);
+
     private StringBuilder textStringBuilder;//当前的文本构建者
     private int maxLength;                  //最大字符数
     private String tipText;                 //提示文本
@@ -38,6 +53,18 @@ public class UITextField extends UIComponent {
     private int cursorIndex         = 0;    //光标位置（0 ~ text.length()）
 
     private int selectionStart = -1;        //-1表示无选中，否则为起始索引（可小于/大于cursorIndex）
+
+    /// 水平滚动偏移量：文本绘制起点向左偏移的距离（和渲染字体使用同一套像素单位）
+    private float horizontalScrollOffset = 0f;
+
+    /// 长按退格的状态，首字符由按键事件删除，后续由update按上面的节奏继续删除
+    private boolean backspaceHeld = false;
+    private boolean backspaceRepeating = false;
+    private float backspaceRepeatTimer = 0f;
+    private float backspaceRepeatInterval = BACKSPACE_INITIAL_REPEAT_INTERVAL;
+
+    /// 距离结束红色光标提醒还剩多少秒，大于0表示正在提醒
+    private float maxLengthWarningTimer = 0f;
 
     private NinePatch backgroundPatch;
     private NinePatch cursorPatch;
@@ -74,8 +101,16 @@ public class UITextField extends UIComponent {
     @Override
     public void update(float delta) {
         super.update(delta);
+        if (this.maxLengthWarningTimer > 0f) {
+            this.maxLengthWarningTimer = Math.max(0f, this.maxLengthWarningTimer - delta);
+        }
         //被选中的状态下，文本框的光标闪烁
         if (isFocused() && isEnabled()) {
+            //窗口失焦等情况可能会漏掉keyUp，此时以按键轮询得到的实际状态为准
+            if (this.backspaceHeld && !Gdx.input.isKeyPressed(Input.Keys.BACKSPACE)) {
+                this.resetBackspaceRepeat();
+            }
+            this.updateBackspaceRepeat(delta);
             this.cursorBlinkTimer += delta;
             if (this.cursorBlinkTimer >= this.cursorBlinkTime) {
                 this.cursorBlinkTimer = 0;
@@ -83,7 +118,66 @@ public class UITextField extends UIComponent {
             }
         } else {
             this.cursorVisible = false;
+            this.maxLengthWarningTimer = 0f;
+            this.resetBackspaceRepeat();
         }
+    }
+
+    /**
+     * 推进长按退格的连续删除。
+     * <p>
+     * 初次删除之后的等待时间由 {@link #BACKSPACE_INITIAL_REPEAT_DELAY} 控制，随后每删除一次，
+     * 下一次的间隔就缩短 {@link #BACKSPACE_REPEAT_INTERVAL_STEP}，最短为
+     * {@link #BACKSPACE_MIN_REPEAT_INTERVAL}。
+     * @param delta 帧更新时间（秒）
+     */
+    private void updateBackspaceRepeat (float delta) {
+        if (!this.backspaceHeld) return;
+
+        this.backspaceRepeatTimer += delta;
+        if (!this.backspaceRepeating) {
+            if (this.backspaceRepeatTimer < BACKSPACE_INITIAL_REPEAT_DELAY) return;
+            this.backspaceRepeatTimer -= BACKSPACE_INITIAL_REPEAT_DELAY;
+            this.backspaceRepeating = true;
+        }
+
+        while (this.backspaceRepeatTimer >= this.backspaceRepeatInterval) {
+            this.backspaceRepeatTimer -= this.backspaceRepeatInterval;
+            if (!this.deleteBackward()) {
+                this.resetBackspaceRepeat();
+                return;
+            }
+            this.maxLengthWarningTimer = 0f;
+            this.backspaceRepeatInterval = Math.max(
+                BACKSPACE_MIN_REPEAT_INTERVAL,
+                this.backspaceRepeatInterval - BACKSPACE_REPEAT_INTERVAL_STEP
+            );
+        }
+    }
+
+    /** 结束长按退格状态，恢复到下一次按下时的初始节奏 */
+    private void resetBackspaceRepeat () {
+        this.backspaceHeld = false;
+        this.backspaceRepeating = false;
+        this.backspaceRepeatTimer = 0f;
+        this.backspaceRepeatInterval = BACKSPACE_INITIAL_REPEAT_INTERVAL;
+    }
+
+    /**
+     * 删除光标前的一个字符（存在选区时删除选区）。
+     * @return 是否实际删除了内容
+     */
+    private boolean deleteBackward () {
+        if (this.selectionStart != -1 && this.selectionStart != this.cursorIndex) {
+            this.deleteSelection();
+            return true;
+        }
+        if (this.cursorIndex > 0) {
+            this.textStringBuilder.deleteCharAt(this.cursorIndex - 1);
+            this.cursorIndex--;
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -119,6 +213,10 @@ public class UITextField extends UIComponent {
         //如果有背景贴图要渲染，就让字体渲染的起始高度再往上偏移一个背景的下边界高度
         if (hasBackground) renderY += background.getPadBottom();
 
+        //让光标始终位于可视区域内：输入末尾超出显示范围时，文本会跟着光标向左滚动
+        this.updateHorizontalScroll(bitmapFont);
+        float scrolledRenderX = renderX - this.horizontalScrollOffset;
+
         //裁剪字体渲染避免超出区域
         ScissorUtil.beginScissor(
             batch, GUICamera.INSTANCE.getCamera(),
@@ -126,16 +224,30 @@ public class UITextField extends UIComponent {
             getWidth() - this.paddingLeft - this.paddingRight, getHeight()
         );
 
-        TextUtil.draw(batch, bitmapFont, displayText, renderX, renderY, displayColor);
+        TextUtil.draw(batch, bitmapFont, displayText, scrolledRenderX, renderY, displayColor);
 
 
         /// 绘制光标（仅聚焦且可见）
-        if (isFocused() && this.cursorVisible) {
-            float cursorX = renderX + this.getTextWidthBeforeIndex(this.cursorIndex) + 0.5f;
+        boolean maxLengthWarning = this.maxLengthWarningTimer > 0f;
+        if (isFocused() && (this.cursorVisible || maxLengthWarning)) {
+            float cursorX = renderX + this.getTextWidthBeforeIndex(this.cursorIndex)
+                - this.horizontalScrollOffset + CURSOR_X_OFFSET;
             float cursorY = hasBackground ? y + background.getPadBottom() : y;
-            float width   = 2f;
             float height  = renderHeight + 2f;
-            this.cursorPatch.draw(batch, cursorX, cursorY, width, height);
+
+            if (maxLengthWarning) {
+                //临时把批次染成红色来绘制光标，绘制完成后必须还原公共批次的状态
+                Color batchColor = batch.getColor();
+                float previousR = batchColor.r;
+                float previousG = batchColor.g;
+                float previousB = batchColor.b;
+                float previousA = batchColor.a;
+                batch.setColor(MAX_LENGTH_WARNING_COLOR);
+                this.cursorPatch.draw(batch, cursorX, cursorY, CURSOR_WIDTH, height);
+                batch.setColor(previousR, previousG, previousB, previousA);
+            } else {
+                this.cursorPatch.draw(batch, cursorX, cursorY, CURSOR_WIDTH, height);
+            }
         }
 
         //结束裁剪
@@ -143,6 +255,47 @@ public class UITextField extends UIComponent {
 
         //恢复共享字体的缩放，防止影响其他使用同一字体的组件，要在光标绘制之后恢复，不然会导致光标位置渲染错误
         bitmapFont.getData().setScale(1f);
+    }
+
+    /**
+     * 根据光标位置调整水平滚动偏移，保证光标所在位置处于文本框的可视范围内。
+     * <p>
+     * 调用时字体已经缩放为 {@link FontHolder#FONT_SCALE}。
+     * @param bitmapFont 当前用于测量的字体
+     */
+    private void updateHorizontalScroll (BitmapFont bitmapFont) {
+        if (this.textStringBuilder.isEmpty()) {
+            this.horizontalScrollOffset = 0f;
+            return;
+        }
+
+        float visibleWidth = this.getVisibleTextWidth();
+        float textWidth = TextUtil.getTextRenderWidth(bitmapFont, this.textStringBuilder.toString());
+        float maxScrollOffset = Math.max(0f, textWidth - visibleWidth);
+        if (maxScrollOffset <= 0f) {
+            this.horizontalScrollOffset = 0f;
+            return;
+        }
+
+        float cursorWidth = this.getTextWidthBeforeIndex(this.cursorIndex);
+        if (cursorWidth - this.horizontalScrollOffset > visibleWidth) {
+            //光标在可视区域右侧，向右滚动到能够完整显示光标
+            this.horizontalScrollOffset = cursorWidth - visibleWidth;
+        } else if (cursorWidth < this.horizontalScrollOffset) {
+            //光标在可视区域左侧，向左滚动到能够完整显示光标
+            this.horizontalScrollOffset = cursorWidth;
+        }
+        this.horizontalScrollOffset = Math.max(0f, Math.min(this.horizontalScrollOffset, maxScrollOffset));
+    }
+
+    /**
+     * 获取文本区域中可用于放置文本和光标的宽度。
+     * <p>
+     * 已经扣除左右内边距，并为光标宽度及光标相对文字的横向偏移留出余量。
+     */
+    private float getVisibleTextWidth () {
+        return Math.max(0f, getWidth() - this.paddingLeft - this.paddingRight
+            - CURSOR_WIDTH - CURSOR_X_OFFSET);
     }
 
     /**
@@ -157,6 +310,8 @@ public class UITextField extends UIComponent {
 
         this.cursorBlinkTimer = 0;
         this.cursorVisible = true;
+        this.maxLengthWarningTimer = 0f;
+        this.resetBackspaceRepeat();
 
         Vector2 mouseUIPosition = Util.getMouseUIPosition();
         float relativeX = mouseUIPosition.x - getAbsX();
@@ -172,7 +327,8 @@ public class UITextField extends UIComponent {
      * @param relativeX 距离组件左边缘的距离（0 ~ width）
      */
     private void setCursorFromRelativeX (float relativeX) {
-        float clickX = relativeX - this.paddingLeft;
+        //绘制的文字可能已经向左滚动，点击坐标要加上偏移才能对应到文本中的实际位置
+        float clickX = relativeX - this.paddingLeft + this.horizontalScrollOffset;
         if (clickX <= 0) {
             this.cursorIndex = 0;
             return;
@@ -211,7 +367,13 @@ public class UITextField extends UIComponent {
         if (character == '\b' || character == '\t' || character == '\n' ||
             character == '\r' || character == 127) return false;
 
-        if (this.textStringBuilder.length() >= this.maxLength) return false;
+        if (this.textStringBuilder.length() >= this.maxLength) {
+            //每次试图超出最大字符数时，光标都会变红一小段时间作为提醒
+            this.maxLengthWarningTimer = MAX_LENGTH_WARNING_DURATION;
+            this.cursorBlinkTimer = 0f;
+            this.cursorVisible = true;
+            return false;
+        }
 
         //若存在选中，先删除选中文本
         if (this.selectionStart != -1 &&    this.selectionStart != this.cursorIndex) {
@@ -221,6 +383,7 @@ public class UITextField extends UIComponent {
         this.textStringBuilder.insert(this.cursorIndex, character);
         this.cursorIndex++;
         this.selectionStart = -1;
+        this.maxLengthWarningTimer = 0f;
         return false;
     }
 
@@ -233,18 +396,22 @@ public class UITextField extends UIComponent {
 
         switch (keycode) {
             case Input.Keys.BACKSPACE:
-                if (selectionStart != -1 && selectionStart != cursorIndex) {
-                    deleteSelection();
-                } else if (cursorIndex > 0) {
-                    textStringBuilder.deleteCharAt(cursorIndex - 1);
-                    cursorIndex--;
+                //操作系统的键盘重复同样会触发keyDown，这里只处理首次按下，其余交给update
+                if (!this.backspaceHeld && this.deleteBackward()) {
+                    this.backspaceHeld = true;
+                    this.backspaceRepeating = false;
+                    this.backspaceRepeatTimer = 0f;
+                    this.backspaceRepeatInterval = BACKSPACE_INITIAL_REPEAT_INTERVAL;
+                    this.maxLengthWarningTimer = 0f;
                 }
                 break;
             case Input.Keys.FORWARD_DEL:
                 if (selectionStart != -1 && selectionStart != cursorIndex) {
                     deleteSelection();
+                    this.maxLengthWarningTimer = 0f;
                 } else if (cursorIndex < textStringBuilder.length()) {
                     textStringBuilder.deleteCharAt(cursorIndex);
+                    this.maxLengthWarningTimer = 0f;
                 }
                 break;
             case Input.Keys.LEFT:
@@ -278,6 +445,18 @@ public class UITextField extends UIComponent {
                 return false;
         }
         return true;
+    }
+
+    /**
+     * 松开退格键时结束加速删除，之后的新一次按下会重新从初始节奏开始。
+     */
+    @Override
+    public boolean keyUp (int keycode) {
+        if (keycode == Input.Keys.BACKSPACE) {
+            this.resetBackspaceRepeat();
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -320,6 +499,9 @@ public class UITextField extends UIComponent {
         this.textStringBuilder.append(newText);
         this.cursorIndex = textStringBuilder.length();
         this.selectionStart = -1;
+        this.horizontalScrollOffset = 0f;
+        this.maxLengthWarningTimer = 0f;
+        this.resetBackspaceRepeat();
         return this;
     }
 
@@ -329,6 +511,9 @@ public class UITextField extends UIComponent {
 
     public UITextField setTextStringBuilder (StringBuilder newStringBuilder) {
         this.textStringBuilder = newStringBuilder;
+        this.horizontalScrollOffset = 0f;
+        this.maxLengthWarningTimer = 0f;
+        this.resetBackspaceRepeat();
         return this;
     }
 
