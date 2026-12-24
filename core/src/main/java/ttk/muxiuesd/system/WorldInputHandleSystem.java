@@ -14,6 +14,7 @@ import ttk.muxiuesd.event.EventTypes;
 import ttk.muxiuesd.event.poster.EventPosterWorldButtonInput;
 import ttk.muxiuesd.event.poster.EventPosterWorldKeyInput;
 import ttk.muxiuesd.interfaces.render.IWorldChunkRender;
+import ttk.muxiuesd.key.InputBinding;
 import ttk.muxiuesd.key.KeyBindings;
 import ttk.muxiuesd.interfaces.Tickable;
 import ttk.muxiuesd.registry.Blocks;
@@ -34,6 +35,8 @@ import ttk.muxiuesd.world.block.abs.Attachment;
 import ttk.muxiuesd.world.entity.player.Player;
 import ttk.muxiuesd.world.item.ItemStack;
 
+import java.util.HashSet;
+
 /**
  * 世界输入处理系统
  * <p>
@@ -49,6 +52,10 @@ public class WorldInputHandleSystem extends WorldSystem implements InputProcesso
     private final Array<EventPosterWorldButtonInput> pendingButtonInputs = new Array<>();
     /// 两次 tick 之间滚轮累计的滚动量，在 tick 里消费
     private float pendingScroll = 0f;
+    /// 在普通输入状态下按下、尚未抬起的键盘按键；抬起必须与这里的按下配对
+    private final HashSet<Integer> pressedKeys = new HashSet<>();
+    /// 与 pressedKeys 同理，按“鼠标指针 + 按键”记录普通输入状态下的鼠标按下
+    private final HashSet<Long> pressedButtons = new HashSet<>();
 
     public WorldInputHandleSystem (World world) {
         super(world);
@@ -68,6 +75,19 @@ public class WorldInputHandleSystem extends WorldSystem implements InputProcesso
      * */
     @Override
     public void tick (World world, float delta) {
+        //独占输入期间不派发世界输入、不响应快捷键、不与世界交互。
+        //遗留的按下/抬起事件也要丢弃，否则会在退出聊天后才被派发到世界。
+        if (InputBinding.isCaptured()) {
+            this.pendingKeyInputs.clear();
+            this.pendingButtonInputs.clear();
+            this.pendingScroll = 0f;
+            //独占输入期间的按下不属于世界，退出后也不能用它们配对抬起来派发事件。
+            //输入恢复后，只有重新在普通状态下按下的键鼠才重新建立归属。
+            this.pressedKeys.clear();
+            this.pressedButtons.clear();
+            return;
+        }
+
         //先派发两次 tick 之间收到的回调事件
         if (!this.pendingKeyInputs.isEmpty()) {
             for (EventPosterWorldKeyInput poster : this.pendingKeyInputs) {
@@ -248,11 +268,16 @@ public class WorldInputHandleSystem extends WorldSystem implements InputProcesso
 
     @Override
     public boolean keyDown (int keycode) {
+        if (InputBinding.isCaptured()) return false;
+        this.pressedKeys.add(keycode);
         return false;
     }
 
     @Override
     public boolean keyUp (int keycode) {
+        //独占期间或跨越独占阶段仍按住的键，其抬起不属于普通世界输入。
+        //即使输入已经恢复，没有普通按下配对的抬起也不会派发给世界。
+        if (InputBinding.isKeySuppressed(keycode) || !this.pressedKeys.remove(keycode)) return false;
         this.pendingKeyInputs.add(new EventPosterWorldKeyInput(getWorld(), keycode));
         return false;
     }
@@ -264,34 +289,55 @@ public class WorldInputHandleSystem extends WorldSystem implements InputProcesso
 
     @Override
     public boolean touchDown (int screenX, int screenY, int pointer, int button) {
+        if (InputBinding.isCaptured()) return false;
+        this.pressedButtons.add(pressedButtonId(pointer, button));
         return false;
     }
 
     @Override
     public boolean touchUp (int screenX, int screenY, int pointer, int button) {
+        //与键盘抬起同理：独占输入期间产生的鼠标抬起不能派发给世界。
+        long pressedButton = pressedButtonId(pointer, button);
+        if (InputBinding.isButtonSuppressed(button) || !this.pressedButtons.remove(pressedButton)) return false;
         //EventBus.getInstance().callEvent(EventBus.EventType.ButtonInput, screenX, screenY, pointer, button);
         this.pendingButtonInputs.add(
             new EventPosterWorldButtonInput(getWorld(), screenX, screenY, pointer, button));
         return false;
     }
 
+    /**
+     * 将指针与按键合成为一次按下归属的唯一标识。
+     *
+     * @param pointer 触控指针编号
+     * @param button 鼠标按键编号
+     * @return 可用于配对按下和抬起的标识
+     */
+    private static long pressedButtonId (int pointer, int button) {
+        return ((long) pointer << 32) | (button & 0xffffffffL);
+    }
+
     @Override
     public boolean touchCancelled (int screenX, int screenY, int pointer, int button) {
+        if (InputBinding.isCaptured()) return false;
         return false;
     }
 
     @Override
     public boolean touchDragged (int screenX, int screenY, int pointer) {
+        if (InputBinding.isCaptured()) return false;
         return false;
     }
 
     @Override
     public boolean mouseMoved (int screenX, int screenY) {
+        if (InputBinding.isCaptured()) return false;
         return false;
     }
 
     @Override
     public boolean scrolled (float amountX, float amountY) {
+        //聊天等独占输入界面不接收快捷栏滚动，也不累积到回到HUD后误切换。
+        if (InputBinding.isCaptured()) return false;
         //背包/创造界面打开时滚轮不切换快捷栏，防止误操作
         if (GUISystem.getInstance().getCurScreen() != PlayerSystem.PLAYER_HUD_SCREEN) return false;
         //只累积，真正切换在 tick 里完成
@@ -304,6 +350,8 @@ public class WorldInputHandleSystem extends WorldSystem implements InputProcesso
         InputHandleSystem.getInstance().removeProcessor(this);
         this.pendingKeyInputs.clear();
         this.pendingButtonInputs.clear();
+        this.pressedKeys.clear();
+        this.pressedButtons.clear();
         super.dispose();
     }
 

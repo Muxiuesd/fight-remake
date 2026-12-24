@@ -7,6 +7,7 @@ import game.muxiuesd.bedrockcore.util.CoordinateUtil;
 import ttk.muxiuesd.render.camera.PlayerCamera;
 
 import java.util.HashMap;
+import java.util.HashSet;
 
 /**
  * 按键映射（按键行为绑定）
@@ -25,6 +26,12 @@ public class InputBinding {
     private static final HashMap<Integer, KeyBinding> buttonToBinding = new HashMap<>();
 
     private static boolean ticking = false;
+    /** 当前屏幕是否独占输入；独占期间游戏绑定持续采样为未按下。 */
+    private static boolean captured = false;
+    /** 输入独占前或独占期间按下的按键，在物理松开前不能被普通采样重新识别。 */
+    private static final HashSet<Integer> suppressedKeys = new HashSet<>();
+    /** 与 suppressedKeys 作用相同，记录鼠标按键。 */
+    private static final HashSet<Integer> suppressedButtons = new HashSet<>();
     private static final Vector2 mouseWorldPosition = new Vector2();
     private static final Vector2 mouseWindowPosition = new Vector2();
 
@@ -92,14 +99,102 @@ public class InputBinding {
      * 在 tick 开始前调用，保证 tick 读到的是离它最近的输入
      * */
     public static void sample () {
+        if (captured) {
+            //屏幕独占输入时，所有游戏绑定保持未按下，鼠标坐标也不再交给游戏逻辑。
+            for (KeyBinding keyBinding : keyBindingMap.values()) {
+                keyBinding.sample(false, false);
+            }
+            for (KeyBinding keyBinding : buttonBindingMap.values()) {
+                keyBinding.sample(false, false);
+            }
+            rememberHeldBindings();
+            mouseWorldPosition.setZero();
+            mouseWindowPosition.setZero();
+            return;
+        }
+
+        //只有物理松开才解除抑制，这样关闭聊天后的第一帧也不会把仍按住的键当成新输入。
+        suppressedKeys.removeIf(code -> !Gdx.input.isKeyPressed(code));
+        suppressedButtons.removeIf(code -> !Gdx.input.isButtonPressed(code));
+
         for (KeyBinding keyBinding : keyBindingMap.values()) {
-            sampleKeyboard(keyBinding);
+            if (!suppressedKeys.contains(keyBinding.getKeyCode())) {
+                sampleKeyboard(keyBinding);
+            }else {
+                keyBinding.sample(false, false);
+            }
         }
         for (KeyBinding keyBinding : buttonBindingMap.values()) {
-            sampleMouse(keyBinding);
+            if (!suppressedButtons.contains(keyBinding.getKeyCode())) {
+                sampleMouse(keyBinding);
+            }else {
+                keyBinding.sample(false, false);
+            }
         }
         mouseWorldPosition.set(CameraUtil.getMousePosForCamera(PlayerCamera.INSTANCE.getCamera()));
         mouseWindowPosition.set(CoordinateUtil.axeTransfer(Gdx.input.getX(), Gdx.input.getY()));
+    }
+
+    /**
+     * 记录当前物理按下的已绑定按键。采样前和解除输入独占时都需要记录，
+     * 保证跨过独占阶段的按压不会被重新算作一次新按下。
+     */
+    private static void rememberHeldBindings () {
+        for (Integer code : keyToBinding.keySet()) {
+            if (Gdx.input.isKeyPressed(code)) {
+                suppressedKeys.add(code);
+            }
+        }
+        for (Integer code : buttonToBinding.keySet()) {
+            if (Gdx.input.isButtonPressed(code)) {
+                suppressedButtons.add(code);
+            }
+        }
+    }
+
+    /**
+     * 设置是否由当前UI屏幕独占输入。状态变化时清空旧边沿，
+     * 并把切换瞬间仍按住的键继续抑制到物理松开。
+     *
+     * @param capture 是否独占输入
+     */
+    public static void setCaptured (boolean capture) {
+        if (captured == capture) return;
+        captured = capture;
+        ticking = false;
+        reset();
+        suppressedKeys.clear();
+        suppressedButtons.clear();
+        rememberHeldBindings();
+    }
+
+    /**
+     * 当前是否由UI屏幕独占输入。
+     *
+     * @return 独占期间所有游戏按键绑定均为未按下
+     */
+    public static boolean isCaptured () {
+        return captured;
+    }
+
+    /**
+     * 指定键盘按键当前是否应被游戏逻辑忽略（独占输入中或等待物理松开）。
+     *
+     * @param keycode 物理键盘按键码
+     * @return 是否需要忽略
+     */
+    public static boolean isKeySuppressed (int keycode) {
+        return captured || suppressedKeys.contains(keycode);
+    }
+
+    /**
+     * 指定鼠标按键当前是否应被游戏逻辑忽略（独占输入中或等待物理松开）。
+     *
+     * @param button 鼠标按键码
+     * @return 是否需要忽略
+     */
+    public static boolean isButtonSuppressed (int button) {
+        return captured || suppressedButtons.contains(button);
     }
 
     private static void sampleKeyboard (KeyBinding keyBinding) {

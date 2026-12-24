@@ -1,0 +1,213 @@
+package ttk.muxiuesd.ui.screen;
+
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.g2d.Batch;
+import ttk.muxiuesd.Fight;
+import ttk.muxiuesd.registry.Fonts;
+import ttk.muxiuesd.system.ChatSystem;
+import ttk.muxiuesd.ui.abs.FightUIScreen;
+import ttk.muxiuesd.ui.components.ChatHudOverlay;
+import ttk.muxiuesd.ui.components.FightUITextField;
+import ttk.muxiuesd.ui.text.Text;
+import ttk.muxiuesd.util.Util;
+
+/**
+ * 世界聊天输入界面。
+ * <p>这是一个独立的UIScreen：打开后独占所有键盘和鼠标输入，输入框始终获得焦点。
+ * 按 Enter 提交、按 Esc取消，本界面只记录请求，真正切换屏幕由 {@link ttk.muxiuesd.system.ChatSystem} 在帧更新阶段统一完成。
+ */
+public class ChatUIScreen extends FightUIScreen {
+    private static final float SIDE_MARGIN = 8f;
+    private static final float BOTTOM_MARGIN = 8f;
+    private static final float TEXT_FIELD_UI_HEIGHT = 14f;
+    private static final float DIM_ALPHA = 0.45f;
+
+    private ChatHudOverlay chatHudOverlay;
+    private FightUITextField inputTextField;
+    private float viewportWidth;
+    private float viewportHeight;
+    private boolean submitRequested;
+    private boolean cancelRequested;
+    private String submittedText;
+
+
+    public ChatUIScreen (ChatSystem chatSystem) {
+        //聊天界面独占输入，底层会暂停所有游戏按键绑定并拦截世界输入事件。
+        this.setInputCaptured(true);
+        this.chatHudOverlay = new ChatHudOverlay(chatSystem);
+
+        //聊天界面也要立即显示消息记录，包括此前已超时隐藏在HUD消息栏中的记录。
+        //消息栏只负责展示，记录仍由ChatSystem统一持有。
+        this.inputTextField = new FightUITextField(100f, TEXT_FIELD_UI_HEIGHT, Fonts.MC);
+        this.inputTextField.setPadding(2f, 2f);
+
+        this.addComponent(this.chatHudOverlay);
+        this.addComponent(this.inputTextField);
+
+        //文本框加入延迟队列后再移除，使其立即绑定到本屏幕；打开时焦点组件才能转发输入。
+        this.handleDelayEvents();
+    }
+
+    @Override
+    public void show () {
+        this.clearRequestState();
+        this.inputTextField.setText("");
+        this.inputTextField.setTipText(Text.ofText(Fight.ID("chat_input_tip")).getString());
+        super.show();
+        this.setFocusComponent(this.inputTextField);
+    }
+
+    @Override
+    public void resize (float width, float height) {
+        super.resize(width, height);
+        this.viewportWidth = width;
+        this.viewportHeight = height;
+        float fieldWidth = Math.max(0f, width - SIDE_MARGIN * 2f);
+        this.inputTextField.setSize(fieldWidth, TEXT_FIELD_UI_HEIGHT);
+        this.inputTextField.setPosition(-fieldWidth / 2f, -height / 2f + BOTTOM_MARGIN);
+    }
+
+    @Override
+    public void update (float delta) {
+        super.update(delta);
+        //空白点击等操作会清除屏幕焦点；聊天界面要求文本框始终聚焦。
+        if (this.getFocusComponent() != this.inputTextField) {
+            this.setFocusComponent(this.inputTextField);
+        }
+    }
+
+    @Override
+    public void draw (Batch batch) {
+        //全屏压暗底下的世界，不要把底色带到文本框绘制中。
+        batch.setColor(0f, 0f, 0f, DIM_ALPHA);
+        batch.draw(Util.getWhitePixel(), -this.viewportWidth / 2f, -this.viewportHeight / 2f,
+            this.viewportWidth, this.viewportHeight);
+        batch.setColor(Color.WHITE);
+        super.draw(batch);
+    }
+
+    /**
+     * 截获回车和 Esc，其余按键交给文本框。
+     * <p>不把这两个键传给 {@code UITextField}，因为它会把焦点清掉；本界面改为记录请求，
+     * 等本帧的系统更新阶段再切屏并把输入交还给世界。
+     */
+    @Override
+    public boolean keyDown (int keycode) {
+        if (keycode == Input.Keys.ENTER) {
+            this.requestSubmit();
+            return true;
+        }
+        if (keycode == Input.Keys.ESCAPE) {
+            if (!this.cancelRequested) {
+                this.cancelRequested = true;
+                this.submitRequested = false;
+                this.submittedText = null;
+            }
+            return true;
+        }
+        super.keyDown(keycode);
+        return true;
+    }
+
+    @Override
+    public boolean keyUp (int keycode) {
+        super.keyUp(keycode);
+        return true;
+    }
+
+    @Override
+    public boolean keyTyped (char character) {
+        super.keyTyped(character);
+        return true;
+    }
+
+    @Override
+    public boolean touchDown (int screenX, int screenY, int pointer, int button) {
+        super.touchDown(screenX, screenY, pointer, button);
+        return true;
+    }
+
+    @Override
+    public boolean touchUp (int screenX, int screenY, int pointer, int button) {
+        super.touchUp(screenX, screenY, pointer, button);
+        return true;
+    }
+
+    @Override
+    public boolean touchCancelled (int screenX, int screenY, int pointer, int button) {
+        super.touchCancelled(screenX, screenY, pointer, button);
+        return true;
+    }
+
+    @Override
+    public boolean touchDragged (int screenX, int screenY, int pointer) {
+        super.touchDragged(screenX, screenY, pointer);
+        return true;
+    }
+
+    @Override
+    public boolean mouseMoved (int screenX, int screenY) {
+        super.mouseMoved(screenX, screenY);
+        return true;
+    }
+
+    @Override
+    public boolean scrolled (float amountX, float amountY) {
+        super.scrolled(amountX, amountY);
+        return true;
+    }
+
+    /**记录一次提交请求，并保存此刻输入框里的完整文本。*/
+    private void requestSubmit () {
+        if (this.cancelRequested || this.submitRequested) return;
+        this.submitRequested = true;
+        this.submittedText = this.inputTextField.getText();
+    }
+
+    /**
+     * 取出并清除一次提交请求。
+     *
+     * @return 提交的文本；没有提交请求时返回null（空字符串也是一次有效提交）
+     */
+    public String consumeSubmitRequest () {
+        if (!this.submitRequested) return null;
+        String text = this.submittedText;
+        this.clearRequestState();
+        return text;
+    }
+
+    /**
+     * 取出并清除一次取消请求。
+     *
+     * @return 本次是否请求取消
+     */
+    public boolean consumeCancelRequest () {
+        if (!this.cancelRequested) return false;
+        this.clearRequestState();
+        return true;
+    }
+
+    /**清除尚未处理的提交/取消请求。*/
+    public void clearRequestState () {
+        this.submitRequested = false;
+        this.cancelRequested = false;
+        this.submittedText = null;
+    }
+
+    public ChatHudOverlay getChatHudOverlay() {
+        return this.chatHudOverlay;
+    }
+
+    public void setChatHudOverlay(ChatHudOverlay chatHudOverlay) {
+        this.chatHudOverlay = chatHudOverlay;
+    }
+
+    public FightUITextField getInputTextField() {
+        return this.inputTextField;
+    }
+
+    public void setInputTextField(FightUITextField inputTextField) {
+        this.inputTextField = inputTextField;
+    }
+}

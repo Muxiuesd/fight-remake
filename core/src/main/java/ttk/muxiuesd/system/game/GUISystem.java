@@ -6,6 +6,7 @@ import game.muxiuesd.bedrockcore.app.interfaces.ui.GUIResize;
 import game.muxiuesd.bedrockcore.app.ui.abs.UIScreen;
 import ttk.muxiuesd.interfaces.render.IGUIRender;
 import ttk.muxiuesd.interfaces.render.IMenuGUIRender;
+import ttk.muxiuesd.key.InputBinding;
 import ttk.muxiuesd.system.abs.GameSystem;
 
 /**
@@ -76,6 +77,8 @@ public class GUISystem extends GameSystem implements IGUIRender, IMenuGUIRender,
         if (this.curScreen != null) {
             this.curScreen.show();
         }
+        //由屏幕统一声明是否独占输入；底层只认识这个通用能力，不依赖具体是哪种界面。
+        InputBinding.setCaptured(this.curScreen != null && this.curScreen.isInputCaptured());
     }
 
     public UIScreen getCurScreen () {

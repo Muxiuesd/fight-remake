@@ -40,5 +40,7 @@ public class MainWorld extends World {
         addSystem("UndergroundCreatureGenSystem", new UndergroundCreatureGenSystem(this));
         addSystem("LightSystem", new LightSystem(this));
         addSystem("TestSystem", new TestSystem(this));
+        //聊天系统的update最后执行，切屏后本帧不会再让已更新的旧屏幕处理输入。
+        addSystem("ChatSystem", new ChatSystem(this));
     }
 }

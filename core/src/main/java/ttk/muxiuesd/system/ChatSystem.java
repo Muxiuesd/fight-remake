@@ -1,0 +1,163 @@
+package ttk.muxiuesd.system;
+
+import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.utils.Array;
+import ttk.muxiuesd.interfaces.Tickable;
+import ttk.muxiuesd.key.InputBinding;
+import ttk.muxiuesd.key.KeyBindings;
+import ttk.muxiuesd.render.camera.GUICamera;
+import ttk.muxiuesd.system.abs.WorldSystem;
+import ttk.muxiuesd.system.game.GUISystem;
+import ttk.muxiuesd.ui.components.ChatHudOverlay;
+import ttk.muxiuesd.ui.components.chat.ChatMessage;
+import ttk.muxiuesd.ui.screen.ChatUIScreen;
+import ttk.muxiuesd.ui.screen.PlayerHUDUIScreen;
+import ttk.muxiuesd.world.World;
+
+/**
+ * 世界聊天系统，每个世界各持有一份。
+ * <p>负责保存最近的消息、维护HUD消息栏的显示倒计时，并在帧更新阶段统一完成
+ * 打开/关闭聊天界面的屏幕切换。输入阶段只记录打开请求，避免同一帧的输入在切屏后
+ * 继续被其他系统读取。
+ */
+public class ChatSystem extends WorldSystem implements Tickable {
+    public static final int MAX_MESSAGES = 10;
+    public static final float MESSAGE_DISPLAY_SECONDS = 5f;
+    public static final String DEFAULT_SENDER = "Player";
+
+    private final Array<ChatMessage> messages = new Array<>();
+    private float remainingDisplaySeconds;
+    private boolean openRequested;
+    private long revision;
+    private ChatUIScreen chatScreen;
+    private ChatHudOverlay hudOverlay;
+
+    public ChatSystem (World world) {
+        super(world);
+    }
+
+    @Override
+    public void initialize () {
+        this.chatScreen = new ChatUIScreen(this);
+
+        this.hudOverlay = new ChatHudOverlay(this);
+        OrthographicCamera camera = GUICamera.INSTANCE.getCamera();
+        this.hudOverlay.resize(camera.viewportWidth, camera.viewportHeight);
+        PlayerHUDUIScreen hudScreen = PlayerSystem.PLAYER_HUD_SCREEN;
+        if (hudScreen != null) hudScreen.addComponent(this.hudOverlay);
+
+        TimeSystem timeSystem = this.getManager().getSystem(TimeSystem.class);
+        if (timeSystem != null) timeSystem.add(this);
+    }
+
+    @Override
+    public void tick (World world, float delta) {
+        if (this.openRequested || this.chatScreen == null) return;
+        if (GUISystem.getInstance().getCurScreen() != PlayerSystem.PLAYER_HUD_SCREEN) return;
+        //只有普通游戏输入状态下的回车才是打开聊天，避免独占界面中的输入触发。
+        if (InputBinding.isCaptured()) return;
+        if (KeyBindings.ChatOpen.wasJustPressed()) {
+            this.openRequested = true;
+        }
+    }
+
+    @Override
+    public void update (float delta) {
+        GUISystem guiSystem = GUISystem.getInstance();
+
+        if (this.openRequested) {
+            this.openRequested = false;
+            if (this.chatScreen != null
+                && guiSystem.getCurScreen() == PlayerSystem.PLAYER_HUD_SCREEN
+                && !InputBinding.isCaptured()) {
+                guiSystem.setCurScreen(this.chatScreen);
+                return;
+            }
+        }
+
+        if (this.chatScreen != null && guiSystem.getCurScreen() == this.chatScreen) {
+            String submitted = this.chatScreen.consumeSubmitRequest();
+            if (submitted != null) {
+                //先回到HUD，再写入消息，这样倒计时与HUD消息栏从本帧同时生效。
+                guiSystem.setCurScreen(PlayerSystem.PLAYER_HUD_SCREEN);
+                String content = submitted.strip();
+                if (!content.isEmpty()) this.addMessage(DEFAULT_SENDER, content);
+                return;
+            }
+            if (this.chatScreen.consumeCancelRequest()) {
+                guiSystem.setCurScreen(PlayerSystem.PLAYER_HUD_SCREEN);
+                return;
+            }
+            return;
+        }
+
+        if (guiSystem.getCurScreen() != PlayerSystem.PLAYER_HUD_SCREEN) return;
+        this.remainingDisplaySeconds = Math.max(0f, this.remainingDisplaySeconds - delta);
+    }
+
+    /**
+     * 追加一条消息并重置HUD消息栏的显示时间。最多保留最近 {@link #MAX_MESSAGES} 条。
+     *
+     * @param sender 发送者名称
+     * @param content 消息正文，首尾空白会被去除；空白内容不会产生消息
+     */
+    public void addMessage (String sender, String content) {
+        if (content == null) return;
+        String normalized = content.strip();
+        if (normalized.isEmpty()) return;
+        if (sender == null || sender.isBlank()) sender = DEFAULT_SENDER;
+
+        this.messages.add(new ChatMessage(sender, normalized));
+        while (this.messages.size > MAX_MESSAGES) {
+            this.messages.removeIndex(0);
+        }
+        this.remainingDisplaySeconds = MESSAGE_DISPLAY_SECONDS;
+        this.revision++;
+    }
+
+    /**
+     * 获取本系统保存的消息，按从旧到新的顺序排列。
+     * <p>返回的集合用于读取，不应由调用方修改。
+     */
+    public Array<ChatMessage> getMessages () {
+        return this.messages;
+    }
+
+    /**
+     * 聊天消息栏当前是否应该显示。
+     * <p>正常HUD中只在这5秒显示倒计时内显示；打开聊天输入界面时始终显示已有记录，
+     * 使已经超时隐藏的消息也能在输入时回看。
+     */
+    public boolean isMessageBarVisible () {
+        if (this.messages.size == 0) return false;
+        if (this.remainingDisplaySeconds > 0f) return true;
+        return this.chatScreen != null && GUISystem.getInstance().getCurScreen() == this.chatScreen;
+    }
+
+    public float getRemainingDisplaySeconds () {
+        return this.remainingDisplaySeconds;
+    }
+
+    /**
+     * 消息记录版本，每次新增消息递增，用于让HUD缓存失效。
+     */
+    public long getRevision () {
+        return this.revision;
+    }
+
+    /**
+     * 获取聊天输入界面，供测试或上层逻辑检查界面状态。
+     */
+    public ChatUIScreen getChatScreen () {
+        return this.chatScreen;
+    }
+
+    @Override
+    public void dispose () {
+        TimeSystem timeSystem = this.getManager().getSystem(TimeSystem.class);
+        if (timeSystem != null) timeSystem.remove(this);
+        this.openRequested = false;
+        this.remainingDisplaySeconds = 0f;
+        this.messages.clear();
+    }
+}

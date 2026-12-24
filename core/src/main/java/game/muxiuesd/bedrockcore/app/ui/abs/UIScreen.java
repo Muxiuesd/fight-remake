@@ -39,6 +39,10 @@ public abstract class UIScreen
 
     private boolean mouseOver = false;  ///当鼠标指针在任意的可交互的组件上就标记为true，否则为false
     private UIComponent focusComponent; ///焦点组件，当有焦点组件时，键盘输入只在焦点组件里生效
+    /**
+     * 当前屏幕是否独占输入。为true时，游戏按键绑定暂停采样，避免输入穿透到游戏。
+     */
+    private boolean inputCaptured = false;
 
 
     public UIScreen () {}
@@ -385,6 +389,26 @@ public abstract class UIScreen
 
     public void setMouseOver (boolean mouseOver) {
         this.mouseOver = mouseOver;
+    }
+
+    /**
+     * 当前屏幕是否要求独占输入。
+     *
+     * @return 为true时屏幕切换逻辑会暂停游戏按键绑定，并在返回普通屏幕后等待按键松开
+     */
+    public boolean isInputCaptured () {
+        return this.inputCaptured;
+    }
+
+    /**
+     * 设置当前屏幕是否独占输入。屏幕切换时由GUI系统读取此标志。
+     *
+     * @param inputCaptured 是否独占输入
+     * @return 当前屏幕，便于链式调用
+     */
+    public UIScreen setInputCaptured (boolean inputCaptured) {
+        this.inputCaptured = inputCaptured;
+        return this;
     }
 
     /**

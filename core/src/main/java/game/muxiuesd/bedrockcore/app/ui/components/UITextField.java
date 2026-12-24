@@ -115,7 +115,7 @@ public class UITextField extends UIComponent {
         bitmapFont.getData().setScale(FontHolder.FONT_SCALE);
         float renderHeight = TextUtil.getTextRenderHeight(bitmapFont, displayText);
         float renderX = x + this.paddingLeft;   //基于左边
-        float renderY = y + renderHeight;
+        float renderY = y + renderHeight + 1f;
         //如果有背景贴图要渲染，就让字体渲染的起始高度再往上偏移一个背景的下边界高度
         if (hasBackground) renderY += background.getPadBottom();
 

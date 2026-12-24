@@ -1,12 +1,12 @@
 package ttk.muxiuesd;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.Screen;
 import game.muxiuesd.bedrockcore.app.GameCore;
 import ttk.muxiuesd.event.EventTypes;
 import ttk.muxiuesd.interfaces.FixedTickable;
 import ttk.muxiuesd.key.InputBinding;
+import ttk.muxiuesd.key.KeyBindings;
 import ttk.muxiuesd.lang.FI18N;
 import ttk.muxiuesd.registry.Fonts;
 import ttk.muxiuesd.render.RenderPipe;
@@ -151,7 +151,8 @@ public class FightCore extends GameCore {
 
         Perf.end();
 
-        if (Gdx.input.isKeyJustPressed(Input.Keys.P)) {
+        //调试按键同样走统一采样，输入被UI独占时不会触发表演输出。
+        if (KeyBindings.PlayerPositionPrint.wasJustPressed()) {
             System.out.println("------");
             Perf.RECORDER.getDataStack().forEach((data) -> {
                 System.out.println("操作：" + data.getName() + " 耗时：" + data.getCostTime() + " 毫秒");

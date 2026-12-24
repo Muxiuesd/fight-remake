@@ -141,4 +141,10 @@ public class KeyBindings {
         Fight.ID("key_info_panel_toggle"), "key_info_panel_toggle",
         KeyBinding.Type.Keyboard, Input.Keys.I
     ));
+
+    /// 在玩家HUD中打开世界聊天输入框
+    public static KeyBinding ChatOpen = InputBinding.registerBinding(new KeyBinding(
+        Fight.ID("key_chat_open"), "key_chat_open",
+        KeyBinding.Type.Keyboard, Input.Keys.ENTER
+    ));
 }

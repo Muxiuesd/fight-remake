@@ -4,6 +4,7 @@ import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import game.muxiuesd.bedrockcore.util.Log;
+import ttk.muxiuesd.key.InputBinding;
 import ttk.muxiuesd.key.KeyBindings;
 import ttk.muxiuesd.render.camera.PlayerCamera;
 import ttk.muxiuesd.system.abs.WorldSystem;
@@ -37,6 +38,8 @@ public class CameraFollowSystem extends WorldSystem {
     @Override
     public void update(float delta) {
         if (this.getFollower() == null) return;
+        //聊天等独占输入界面显示时冻结相机输入，鼠标位置与缩放键都不应影响游戏画面。
+        if (InputBinding.isCaptured()) return;
 
         //相机视野范围变化
         OrthographicCamera camera = PlayerCamera.INSTANCE.getCamera();
