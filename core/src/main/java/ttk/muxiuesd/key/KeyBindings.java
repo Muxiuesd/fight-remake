@@ -53,10 +53,6 @@ public class KeyBindings {
         Fight.ID("key_player_change_item"), "key_player_change_item",
         KeyBinding.Type.Mouse, Input.Buttons.MIDDLE
     ));
-    public static KeyBinding PlayerShield = InputBinding.registerBinding(new KeyBinding(
-        Fight.ID("key_player_shield"), "key_player_shield",
-        KeyBinding.Type.Mouse, Input.Buttons.RIGHT
-    ));
     public static KeyBinding PlayerInteract = InputBinding.registerBinding(new KeyBinding(
         Fight.ID("key_player_interact"), "key_player_interact",
         KeyBinding.Type.Mouse, Input.Buttons.RIGHT

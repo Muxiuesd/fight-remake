@@ -5,9 +5,7 @@ import com.badlogic.gdx.math.Vector4;
 import game.muxiuesd.bedrockcore.util.CameraUtil;
 import game.muxiuesd.bedrockcore.serialization.Codec;
 import game.muxiuesd.bedrockcore.util.Log;
-import game.muxiuesd.bedrockcore.util.TaskTimer;
 import ttk.muxiuesd.key.InputBinding;
-import ttk.muxiuesd.registry.Pools;
 import ttk.muxiuesd.render.camera.PlayerCamera;
 import ttk.muxiuesd.serialization.codecs.builders.EntityCodecBuilder;
 import ttk.muxiuesd.serialization.codecs.builders.LivingEntityCodecBuilder;
@@ -40,10 +38,6 @@ public class Player extends LivingEntity<Player> {
         .factory(EntityCodecBuilder::createEntity);
 
 
-    public TaskTimer defendCDTimer; //防御状态冷却计时器
-    public TaskTimer defendDurationTimer; //防御状态持续计时器
-    public boolean isDefend = false;
-    private float defenseRadius = 1.23f; //防御半径
     private boolean isUsingItem = false;
     private GameMode gameMode = GameMode.SURVIVAL; //游戏模式
 
@@ -56,44 +50,10 @@ public class Player extends LivingEntity<Player> {
         setSpeed(MOVE_SPEED);
         setMoveAcceleration(60f);
 
-        this.defendCDTimer = Pools.TASK_TIMER.obtain()
-            .setMaxSpan(2f)
-            .setCurSpan(0f)
-            .setTask(() -> this.isDefend = true);
-        this.defendDurationTimer = Pools.TASK_TIMER.obtain()
-            .setMaxSpan(0.3f)
-            .setCurSpan(0f)
-            .setTask(() ->  {
-                //到时间了就取消防御状态
-                this.isDefend = false;
-            });
         fastAddBodyHitBox();
 
         Log.print(this.getClass().getName(),"Player 初始化完成");
     }
-
-    @Override
-    public void update(float delta) {
-        //仅保留表现层更新，逻辑在tick里完成
-        super.update(delta);
-    }
-
-    @Override
-    public void tick (World world, float delta) {
-        super.tick(world, delta);
-        if (!this.isDefend) {
-            //不在防御状态就计时
-            this.defendCDTimer.update(delta);
-        } else {
-            //防御状态下
-            if (this.defendDurationTimer.isReady()) {
-            }else {
-                //没到时间就继续计时
-                this.defendDurationTimer.update(delta);
-            }
-        }
-    }
-
 
     @Override
     public ItemEntity dropItem (int index, int amount) {
@@ -183,13 +143,5 @@ public class Player extends LivingEntity<Player> {
     @Override
     public boolean canBeDamaged () {
         return !this.isCreative();
-    }
-
-    @Override
-    public void dispose () {
-        super.dispose();
-        //回收防御相关计时器
-        Pools.TASK_TIMER.free(this.defendCDTimer);
-        Pools.TASK_TIMER.free(this.defendDurationTimer);
     }
 }

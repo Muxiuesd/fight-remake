@@ -257,11 +257,6 @@ public class PlayerSystem extends WorldSystem implements Tickable {
 
         //鼠标操作：悬停 HUD 的 UI 组件时禁用，避免既操作 UI 又触发玩家操作/与世界交互
         if (isHUD && !GUISystem.getInstance().mouseOverUI()) {
-            //玩家右键防御
-            if (KeyBindings.PlayerShield.wasJustPressed()) {
-                curPlayer.defendCDTimer.isReady();
-                //TODO 护盾使用成功的相关操作
-            }
             //左键使用物品
             if (KeyBindings.PlayerUseItem.wasJustPressed()) {
                 curPlayer.setUsingItem(curPlayer.useItem(getWorld()));

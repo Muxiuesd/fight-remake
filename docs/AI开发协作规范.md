@@ -84,7 +84,7 @@
 
 ### 3. 玩家输入门控（HUD 上鼠标/键盘区别对待）
 - 目标：**鼠标悬停 HUD 的 UI 组件（如快捷栏）时**——
-  - 禁用**鼠标操作**：左键使用、右键防御、中键切换物品（`PlayerSystem.handleInput` 中这些受 `!mouseOverUI()` 门控）。
+  - 禁用**鼠标操作**：左键使用物品、中键切换物品（`PlayerSystem.handleInput` 中这些受 `!mouseOverUI()` 门控）。
   - 禁用**与世界交互**（`WorldInputHandleSystem` 中 `curScreen == HUD && !mouseOverUI()` 门控）。
   - **不禁用键盘操作**：移动（WASD）、丢弃（Q）、数字键切换——这些只受 `curScreen == HUD` 门控，不受 `mouseOverUI()` 影响。
 - 实现要点：把 `handleInput` 拆成"鼠标操作块（+ mouseOverUI 门控）"和"键盘操作块（仅 HUD 门控）"，移动/丢弃/数字切换放键盘块。
