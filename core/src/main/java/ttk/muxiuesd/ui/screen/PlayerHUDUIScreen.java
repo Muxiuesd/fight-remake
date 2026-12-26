@@ -1,8 +1,11 @@
 package ttk.muxiuesd.ui.screen;
 
 import com.badlogic.gdx.graphics.OrthographicCamera;
+import ttk.muxiuesd.key.InputBinding;
 import ttk.muxiuesd.render.camera.GUICamera;
+import ttk.muxiuesd.system.ChatSystem;
 import ttk.muxiuesd.system.PlayerSystem;
+import ttk.muxiuesd.system.game.GUISystem;
 import ttk.muxiuesd.ui.PlayerHotbarUIPanel;
 import ttk.muxiuesd.ui.abs.FightUIScreen;
 import ttk.muxiuesd.ui.components.HotbarPlayerSlotUI;
@@ -34,5 +37,20 @@ public class PlayerHUDUIScreen extends FightUIScreen {
         addComponent(InfoPanel.getInstance());
 
         //addComponent(this.playerHealthBar);
+    }
+
+    @Override
+    public boolean keyTyped (char character) {
+        //在 HUD 直接输入斜杠时打开聊天并预填，方便开始输入命令。
+        if (character == '/'
+            && !InputBinding.isCaptured()
+            && GUISystem.getInstance().getCurScreen() == this) {
+            ChatSystem chatSystem = this.playerSystem.getWorld().getSystem(ChatSystem.class);
+            if (chatSystem != null) {
+                chatSystem.requestOpenWithPrefill("/");
+                return true;
+            }
+        }
+        return super.keyTyped(character);
     }
 }

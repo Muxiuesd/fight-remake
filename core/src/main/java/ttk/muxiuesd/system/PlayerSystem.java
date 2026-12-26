@@ -302,6 +302,21 @@ public class PlayerSystem extends WorldSystem implements Tickable {
     }
 
     /**
+     * 把当前玩家设置为指定的游戏模式，供命令等需要明确结果的入口使用。
+     */
+    public void setGameMode (GameMode gameMode) {
+        if (gameMode == null) {
+            throw new IllegalArgumentException("gameMode must not be null");
+        }
+        Player player = this.getPlayer();
+        if (player == null) {
+            throw new IllegalStateException("current player is unavailable");
+        }
+        player.setGameMode(gameMode);
+        Log.print(TAG(), "玩家切换游戏模式：" + gameMode.getDisplayName());
+    }
+
+    /**
      * 玩家重开
      * */
     private void remakePlayer () {

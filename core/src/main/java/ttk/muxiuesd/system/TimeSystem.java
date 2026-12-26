@@ -126,6 +126,19 @@ public class TimeSystem extends WorldSystem implements Tickable {
     }
 
     /**
+     * 设置当前游戏内的时间（游戏小时），将数值规范化到 [0, 24) 内。
+     */
+    public void setGameTime (float time) {
+        if (!Float.isFinite(time)) {
+            throw new IllegalArgumentException("gameTime must be finite");
+        }
+        float normalized = time % 24f;
+        if (normalized < 0f) normalized += 24f;
+        if (normalized >= 24f || normalized == -0f) normalized = 0f;
+        this.gameTime = normalized;
+    }
+
+    /**
      * 获取当前时段，区间均为左闭右开（gameTime 已保证在 [0, 24) 内）
      * */
     public DayPhase getPhase () {

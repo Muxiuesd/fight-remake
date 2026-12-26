@@ -4,6 +4,9 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import ttk.muxiuesd.Fight;
+import ttk.muxiuesd.command.CommandCompletion;
+import ttk.muxiuesd.command.CommandContext;
+import ttk.muxiuesd.command.CommandDispatcher;
 import ttk.muxiuesd.registry.Fonts;
 import ttk.muxiuesd.system.ChatSystem;
 import ttk.muxiuesd.ui.abs.FightUIScreen;
@@ -27,6 +30,7 @@ public class ChatUIScreen extends FightUIScreen {
     private static final int CHAT_INPUT_MAX_LENGTH = 256;
 
     private ChatHudOverlay chatHudOverlay;
+    private final ChatSystem chatSystem;
     private ChatScrollBar chatScrollBar;
     private FightUITextField inputTextField;
     private float viewportWidth;
@@ -36,9 +40,15 @@ public class ChatUIScreen extends FightUIScreen {
     private String submittedText;
     /** 本屏幕当前是否已由GUISystem显示；隐藏时不会按聊天内容重新挂载滚动条。 */
     private boolean shown;
+    /** 连续按Tab时沿用的同一份候选，以及上一次替换后的文本和光标。 */
+    private CommandCompletion completion;
+    private String completionAppliedText;
+    private int completionAppliedCursor = -1;
+    private int completionIndex = -1;
 
 
     public ChatUIScreen (ChatSystem chatSystem) {
+        this.chatSystem = chatSystem;
         //聊天界面独占输入，底层会暂停所有游戏按键绑定并拦截世界输入事件。
         this.setInputCaptured(true);
         this.chatHudOverlay = new ChatHudOverlay(chatSystem, true);
@@ -88,6 +98,17 @@ public class ChatUIScreen extends FightUIScreen {
         this.syncChatScrollBarAttachment();
     }
 
+    /** 在界面已经显示并聚焦输入框之后，用一次初始文本替换刚被清空的输入内容。 */
+    public void setInitialText (String text) {
+        String initialText = text == null ? "" : text;
+        if (initialText.length() > CHAT_INPUT_MAX_LENGTH) {
+            initialText = initialText.substring(0, CHAT_INPUT_MAX_LENGTH);
+        }
+        this.inputTextField.setText(initialText);
+        this.inputTextField.setCursorIndex(this.inputTextField.getText().length());
+        this.clearCompletionState();
+    }
+
     @Override
     public void update (float delta) {
         this.syncChatScrollBarAttachment();
@@ -116,6 +137,10 @@ public class ChatUIScreen extends FightUIScreen {
      */
     @Override
     public boolean keyDown (int keycode) {
+        if (keycode == Input.Keys.TAB) {
+            this.completeInput();
+            return true;
+        }
         if (keycode == Input.Keys.ENTER) {
             this.requestSubmit();
             return true;
@@ -182,6 +207,48 @@ public class ChatUIScreen extends FightUIScreen {
     }
 
     /**
+     * 用命令系统的候选替换光标所在词。只改文本框，不提交；连续按Tab在同一批候选中循环。
+     */
+    private void completeInput () {
+        CommandDispatcher dispatcher = this.chatSystem.getCommandDispatcher();
+        if (dispatcher == null) return;
+
+        String text = this.inputTextField.getText();
+        int cursor = this.inputTextField.getCursorIndex();
+        CommandCompletion offered = this.completion;
+        int index;
+        if (offered != null && !offered.isEmpty()
+            && text.equals(this.completionAppliedText)
+            && cursor == this.completionAppliedCursor) {
+            index = (this.completionIndex + 1) % offered.candidates().size();
+        } else {
+            offered = dispatcher.complete(text, cursor, new CommandContext(this.chatSystem.getWorld()));
+            if (offered == null || offered.isEmpty()) {
+                this.clearCompletionState();
+                return;
+            }
+            index = 0;
+        }
+
+        String candidate = offered.candidates().get(index);
+        String completedText = text.substring(0, offered.start()) + candidate
+            + text.substring(offered.end());
+        this.inputTextField.setText(completedText);
+        this.inputTextField.setCursorIndex(offered.start() + candidate.length());
+        this.completion = offered;
+        this.completionAppliedText = this.inputTextField.getText();
+        this.completionAppliedCursor = this.inputTextField.getCursorIndex();
+        this.completionIndex = index;
+    }
+
+    private void clearCompletionState () {
+        this.completion = null;
+        this.completionAppliedText = null;
+        this.completionAppliedCursor = -1;
+        this.completionIndex = -1;
+    }
+
+    /**
      * 让滚动条组件是否属于本屏幕与它当前是否应该出现保持一致。
      * <p>没有消息、内容未超过可显示窗口、视口高度不足或聊天屏幕已隐藏时，组件会真正从
      * 组件集合中移除；之后再次需要时重新加入。UIScreen的增删默认延迟到下一次update，
@@ -245,6 +312,7 @@ public class ChatUIScreen extends FightUIScreen {
         this.submitRequested = false;
         this.cancelRequested = false;
         this.submittedText = null;
+        this.clearCompletionState();
     }
 
     public ChatHudOverlay getChatHudOverlay() {

@@ -844,10 +844,55 @@ public class ChunkSystem extends WorldSystem {
      * <p>
      * 供出生点查找等需要在加载后立即用 {@link #getBlock} 校验方块的场景。
      */
-    public void loadChunkBlocking (ChunkPosition chunkPosition) {
-        if (this.getChunk(chunkPosition) != null) return;   //已加载
+    public Chunk loadChunkBlocking (ChunkPosition chunkPosition) {
+        Chunk loaded = this.getChunk(chunkPosition);
+        if (loaded != null) return loaded;
+
+        //已经排队、等待主线程激活的区块不需要重新生成。
+        for (Chunk queued : this._loadChunks) {
+            if (queued.getChunkPosition().equals(chunkPosition)) {
+                this.activateBlockingChunk(queued);
+                return queued;
+            }
+        }
+
+        //尚未完成的后台任务直接等待其结果，避免同一坐标生成两份区块。
+        Future<Chunk> loading = this.chunkLoadingTasks.get(chunkPosition);
+        if (loading != null) {
+            try {
+                Chunk chunk = loading.get();
+                if (chunk == null) return null;
+                this.chunkLoadingTasks.remove(chunkPosition, loading);
+                this.addChunk(chunk);
+                this.getManager().getSystem(EntitySystem.class).loadEntities(this, chunk);
+                this.activateBlockingChunk(chunk);
+                return chunk;
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                Log.error(TAG, "同步加载区块被中断：" + chunkPosition);
+                return null;
+            } catch (ExecutionException | CancellationException exception) {
+                Log.error(TAG, "同步加载区块失败：" + chunkPosition + "，" + exception.getMessage());
+                return null;
+            }
+        }
+
+        //卸载写盘在途时不能重新读取，否则可能读到尚未写完的存档。
+        if (this.chunkUnloadingTasks.containsKey(chunkPosition)) return null;
         Chunk chunk = this.initChunk(chunkPosition.getX(), chunkPosition.getY());
-        if (chunk != null) this.addChunk(chunk);
+        if (chunk == null) return null;
+        this.addChunk(chunk);
+        this.getManager().getSystem(EntitySystem.class).loadEntities(this, chunk);
+        this.activateBlockingChunk(chunk);
+        return chunk;
+    }
+
+    /** 将刚加载的区块立即并入活动区块，而不是等到下一帧 update。 */
+    private void activateBlockingChunk (Chunk chunk) {
+        for (int i = this._loadChunks.size() - 1; i >= 0; i--) {
+            if (this._loadChunks.get(i) == chunk) this._loadChunks.remove(i);
+        }
+        if (!this.activeChunks.contains(chunk)) this.activeChunks.add(chunk);
     }
 
     /**

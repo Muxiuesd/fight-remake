@@ -25,6 +25,8 @@ public class ChatMessageWidget extends UIComponent {
     public static final float TEXT_PADDING_Y = 1f;
     public static final float ROW_SPACING = 1f;
     public static final float BACKGROUND_ALPHA = 0.35f;
+    private static final Color SYSTEM_TEXT_COLOR = new Color(1f, 0.86f, 0.5f, 1f);
+    private static final Color ERROR_TEXT_COLOR = new Color(1f, 0.35f, 0.35f, 1f);
 
     private final ChatMessage message;
     private final long messageId;
@@ -115,7 +117,12 @@ public class ChatMessageWidget extends UIComponent {
         try {
             float x = this.getAbsX();
             float y = this.getAbsY();
-            font.setColor(Color.WHITE);
+            Color textColor = switch (this.message.getType()) {
+                case SYSTEM -> SYSTEM_TEXT_COLOR;
+                case ERROR -> ERROR_TEXT_COLOR;
+                default -> Color.WHITE;
+            };
+            font.setColor(textColor);
             //从可见窗口最下面一行向上画；行下标越大越靠下。
             for (int i = this.firstVisibleRow; i < this.firstVisibleRow + this.visibleRowCount; i++) {
                 int distanceFromBottom = this.firstVisibleRow + this.visibleRowCount - 1 - i;
@@ -125,13 +132,14 @@ public class ChatMessageWidget extends UIComponent {
                 batch.draw(Util.getWhitePixel(), x, rowBottom,
                     line.width + TEXT_PADDING_X * 2f, this.rowHeight);
                 batch.setColor(Color.WHITE);
-                font.setColor(Color.WHITE);
+                font.setColor(textColor);
                 //直接用字体绘制，避免把玩家输入里的&&x误当成颜色控制标记。
                 font.draw(batch, line.text, x + TEXT_PADDING_X,
                     rowBottom + this.rowHeight - TEXT_PADDING_Y - this.ascent);
             }
         } finally {
             font.getData().setScale(1f);
+            font.setColor(Color.WHITE);
             batch.setColor(Color.WHITE);
         }
     }

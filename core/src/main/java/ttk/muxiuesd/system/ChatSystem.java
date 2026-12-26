@@ -2,6 +2,13 @@ package ttk.muxiuesd.system;
 
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.utils.Array;
+import ttk.muxiuesd.command.CommandContext;
+import ttk.muxiuesd.command.CommandDispatcher;
+import ttk.muxiuesd.command.GamemodeCommand;
+import ttk.muxiuesd.command.GiveCommand;
+import ttk.muxiuesd.command.HelpCommand;
+import ttk.muxiuesd.command.TeleportCommand;
+import ttk.muxiuesd.command.TimeCommand;
 import ttk.muxiuesd.interfaces.Tickable;
 import ttk.muxiuesd.key.InputBinding;
 import ttk.muxiuesd.key.KeyBindings;
@@ -32,6 +39,8 @@ public class ChatSystem extends WorldSystem implements Tickable {
     private long revision;
     private ChatUIScreen chatScreen;
     private ChatHudOverlay hudOverlay;
+    private CommandDispatcher commandDispatcher;
+    private String pendingInitialText = "";
 
     public ChatSystem (World world) {
         super(world);
@@ -39,6 +48,13 @@ public class ChatSystem extends WorldSystem implements Tickable {
 
     @Override
     public void initialize () {
+        this.commandDispatcher = new CommandDispatcher();
+        this.commandDispatcher.register(new HelpCommand(this.commandDispatcher));
+        this.commandDispatcher.register(new GamemodeCommand());
+        this.commandDispatcher.register(new TimeCommand());
+        this.commandDispatcher.register(new TeleportCommand());
+        this.commandDispatcher.register(new GiveCommand());
+
         this.chatScreen = new ChatUIScreen(this);
 
         this.hudOverlay = new ChatHudOverlay(this);
@@ -55,6 +71,7 @@ public class ChatSystem extends WorldSystem implements Tickable {
         //只有普通游戏输入状态下的回车才是打开聊天，避免独占界面中的输入触发。
         if (InputBinding.isCaptured()) return;
         if (KeyBindings.ChatOpen.wasJustPressed()) {
+            this.pendingInitialText = "";
             this.openRequested = true;
         }
     }
@@ -65,10 +82,13 @@ public class ChatSystem extends WorldSystem implements Tickable {
 
         if (this.openRequested) {
             this.openRequested = false;
+            String initialText = this.pendingInitialText;
+            this.pendingInitialText = "";
             if (this.chatScreen != null
                 && guiSystem.getCurScreen() == PlayerSystem.PLAYER_HUD_SCREEN
                 && !InputBinding.isCaptured()) {
                 guiSystem.setCurScreen(this.chatScreen);
+                this.chatScreen.setInitialText(initialText);
                 return;
             }
         }
@@ -79,7 +99,14 @@ public class ChatSystem extends WorldSystem implements Tickable {
                 //先回到HUD，再写入消息，这样倒计时与HUD消息栏从本帧同时生效。
                 guiSystem.setCurScreen(PlayerSystem.PLAYER_HUD_SCREEN);
                 String content = submitted.strip();
-                if (!content.isEmpty()) this.addMessage(DEFAULT_SENDER, content);
+                if (!content.isEmpty()) {
+                    if (content.startsWith("/")) {
+                        this.commandDispatcher.dispatch(content, new CommandContext(this.getWorld()),
+                            (error, message) -> this.addMessage(error ? ChatMessage.Type.ERROR : ChatMessage.Type.SYSTEM, message));
+                    } else {
+                        this.addMessage(DEFAULT_SENDER, content);
+                    }
+                }
                 return;
             }
             if (this.chatScreen.consumeCancelRequest()) {
@@ -94,6 +121,15 @@ public class ChatSystem extends WorldSystem implements Tickable {
         this.syncHudOverlayAttachment();
     }
 
+    /** 请求在HUD中打开聊天界面，并在输入框获得焦点后预填指定文本。 */
+    public void requestOpenWithPrefill (String initialText) {
+        if (this.chatScreen == null || this.openRequested) return;
+        if (GUISystem.getInstance().getCurScreen() != PlayerSystem.PLAYER_HUD_SCREEN) return;
+        if (InputBinding.isCaptured()) return;
+        this.pendingInitialText = initialText == null ? "" : initialText;
+        this.openRequested = true;
+    }
+
     /**
      * 追加一条消息并重置HUD消息栏的显示时间。最多保留最近 {@link #MAX_MESSAGES} 条。
      *
@@ -106,7 +142,27 @@ public class ChatSystem extends WorldSystem implements Tickable {
         if (normalized.isEmpty()) return;
         if (sender == null || sender.isBlank()) sender = DEFAULT_SENDER;
 
-        this.messages.add(new ChatMessage(sender, normalized));
+        this.appendMessage(new ChatMessage(sender, normalized));
+    }
+
+    /**
+     * 追加一条命令系统反馈，直接显示正文并重置HUD消息栏的显示时间。
+     *
+     * @param type 应为 {@link ChatMessage.Type#SYSTEM} 或 {@link ChatMessage.Type#ERROR}
+     * @param content 反馈正文，首尾空白会被去除；空白内容不会产生消息
+     */
+    public void addMessage (ChatMessage.Type type, String content) {
+        if (type == null || type == ChatMessage.Type.PLAYER) {
+            throw new IllegalArgumentException("feedback message type must be SYSTEM or ERROR");
+        }
+        if (content == null) return;
+        String normalized = content.strip();
+        if (normalized.isEmpty()) return;
+        this.appendMessage(ChatMessage.system(type, normalized));
+    }
+
+    private void appendMessage (ChatMessage message) {
+        this.messages.add(message);
         while (this.messages.size > MAX_MESSAGES) {
             this.messages.removeIndex(0);
         }
@@ -176,11 +232,16 @@ public class ChatSystem extends WorldSystem implements Tickable {
         return this.chatScreen;
     }
 
+    public CommandDispatcher getCommandDispatcher () {
+        return this.commandDispatcher;
+    }
+
     @Override
     public void dispose () {
         TimeSystem timeSystem = this.getManager().getSystem(TimeSystem.class);
         if (timeSystem != null) timeSystem.remove(this);
         this.openRequested = false;
+        this.pendingInitialText = "";
         this.remainingDisplaySeconds = 0f;
         this.messages.clear();
         this.syncHudOverlayAttachment();

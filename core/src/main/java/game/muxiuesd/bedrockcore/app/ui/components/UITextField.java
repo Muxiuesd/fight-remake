@@ -494,6 +494,21 @@ public class UITextField extends UIComponent {
         return this.textStringBuilder.toString();
     }
 
+    /** 获取光标在文本中的下标，取值从0到文本长度。 */
+    public int getCursorIndex () {
+        return this.cursorIndex;
+    }
+
+    /** 将光标移动到指定文本下标，越界时夹到有效范围内，并取消选区。 */
+    public void setCursorIndex (int index) {
+        this.cursorIndex = Math.max(0, Math.min(index, this.textStringBuilder.length()));
+        this.selectionStart = -1;
+        this.resetBackspaceRepeat();
+        this.maxLengthWarningTimer = 0f;
+        this.cursorVisible = true;
+        this.cursorBlinkTimer = 0f;
+    }
+
     public UITextField setText (String newText) {
         this.textStringBuilder.setLength(0);
         this.textStringBuilder.append(newText);
