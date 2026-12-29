@@ -1,112 +1,86 @@
 package ttk.muxiuesd.command;
 
 import com.badlogic.gdx.Gdx;
+import ttk.muxiuesd.Fight;
+import ttk.muxiuesd.id.Identifier;
+import ttk.muxiuesd.registrant.Registries;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
-/** 命令注册、执行与 Tab 补全的统一入口。 */
-public class CommandDispatcher {
-    private Map<String, Command> commands = new LinkedHashMap<>();
+/**
+ * 解析并执行聊天命令。命令只从游戏注册表 Registries.COMMAND 实时查找，
+ * 因此帮助、根候选以及之后注册的命令无需再同步任何独立命令表。
+ */
+public final class CommandDispatcher {
+    public static final CommandDispatcher INSTANCE = new CommandDispatcher();
 
-    public void register (Command command) {
-        if (command == null) throw new IllegalArgumentException("command must not be null");
-        String name = command.getName();
-        if (name == null || name.isBlank()) throw new IllegalArgumentException("command name must not be blank");
-        String key = name.toLowerCase(Locale.ROOT);
-        if (this.commands.containsKey(key)) throw new IllegalArgumentException("Duplicate command: " + key);
-        this.commands.put(key, command);
+    private CommandDispatcher () {
     }
 
-    public Command getCommand (String name) {
-        return name == null ? null : this.commands.get(name.toLowerCase(Locale.ROOT));
+    /**
+     * 玩家输入的命令名：默认命名空间 fight 可以省略，其他命名空间必须写全名。
+     * 命名空间部分不区分大小写，找到注册项后仍以注册表的 Identifier 为权威。
+     */
+    public RegisteredCommand getCommand (String name) {
+        if (name == null || name.isBlank()) return null;
+        String normalized = name.toLowerCase(Locale.ROOT);
+        String registeredId = normalized.indexOf(':') >= 0 ? normalized : Fight.NAMESPACE + ":" + normalized;
+        Command command = Registries.COMMAND.getOrNull(registeredId);
+        if (command == null) return null;
+        return new RegisteredCommand(Identifier.of(registeredId), command);
     }
 
-    public Collection<Command> getCommands () {
-        return Collections.unmodifiableCollection(this.commands.values());
+    public List<RegisteredCommand> getCommands () {
+        List<RegisteredCommand> commands = new ArrayList<>();
+        for (Map.Entry<Identifier, Command> entry : Registries.COMMAND.getMap().entrySet()) {
+            commands.add(new RegisteredCommand(entry.getKey(), entry.getValue()));
+        }
+        return List.copyOf(commands);
     }
 
     public List<String> getCommandNames () {
-        return List.copyOf(this.commands.keySet());
+        List<String> names = new ArrayList<>();
+        for (RegisteredCommand command : this.getCommands()) {
+            names.add(command.getInputName());
+        }
+        return List.copyOf(names);
+    }
+
+    /** 根命令名的补全候选，始终与注册表的当前内容一致。 */
+    public List<CommandSuggestion> getRootSuggestions (String currentArgument) {
+        List<CommandSuggestion> suggestions = new ArrayList<>();
+        for (RegisteredCommand command : this.getCommands()) {
+            if (SuggestionProvider.matchesPrefix(command.getInputName(), currentArgument)) {
+                suggestions.add(new CommandSuggestion(command.getInputName(), command.getDescription()));
+            }
+        }
+        return suggestions;
     }
 
     public void dispatch (String input, CommandContext context, CommandFeedback feedback) {
         CommandParser.Result parsed = CommandParser.parse(input);
         if (parsed instanceof CommandParser.Invalid invalid) {
-            feedback.error(invalid.message());
+            feedback.show(true, invalid.message());
             return;
         }
         CommandParser.Parsed commandLine = (CommandParser.Parsed) parsed;
-        Command command = this.commands.get(commandLine.name());
-        if (command == null) {
-            feedback.error("未知命令：/" + commandLine.name());
+        RegisteredCommand registered = this.getCommand(commandLine.name());
+        if (registered == null) {
+            feedback.show(true, "未知命令：/" + commandLine.name());
             return;
         }
+        Command command = registered.command();
+        CommandArguments arguments = new CommandArguments(commandLine.arguments());
         try {
-            command.execute(context, new CommandArguments(commandLine.arguments()), feedback);
+            command.execute(context, arguments, feedback);
         } catch (CommandArgumentException exception) {
-            feedback.error(exception.getMessage() + "\n用法：" + command.getUsage());
+            feedback.show(true, exception.getMessage() + "\n用法：" + registered.getUsage());
         } catch (RuntimeException exception) {
             Gdx.app.error("Commands", "Unexpected failure executing /" + commandLine.name(), exception);
-            feedback.error("命令执行失败：内部错误");
+            feedback.show(true, "命令执行失败：内部错误");
         }
-    }
-
-    /**
-     * 按文本和真实光标计算补全。只做解析和候选收集，不提交也不执行命令。
-     * 当前词的整个范围 [start,end) 会被候选替换；无候选时返回 {@link CommandCompletion#EMPTY}。
-     */
-    public CommandCompletion complete (String text, int cursor, CommandContext context) {
-        if (text == null) return CommandCompletion.EMPTY;
-        int safeCursor = Math.max(0, Math.min(cursor, text.length()));
-        int start = safeCursor;
-        while (start > 0 && !Character.isWhitespace(text.charAt(start - 1))) start--;
-        int end = safeCursor;
-        while (end < text.length() && !Character.isWhitespace(text.charAt(end))) end++;
-        String token = text.substring(start, end);
-        String prefix = token.toLowerCase(Locale.ROOT);
-
-        List<String> before = this.tokenize(text.substring(0, start));
-        List<String> candidates = new ArrayList<>();
-        if (before.isEmpty()) {
-            if (!prefix.startsWith("/")) return CommandCompletion.EMPTY;
-            for (String name : this.commands.keySet()) {
-                String candidate = "/" + name;
-                if (candidate.startsWith(prefix)) candidates.add(candidate);
-            }
-        } else {
-            String commandName = before.get(0);
-            if (!commandName.startsWith("/")) return CommandCompletion.EMPTY;
-            Command command = this.commands.get(commandName.substring(1).toLowerCase(Locale.ROOT));
-            if (command == null) return CommandCompletion.EMPTY;
-            List<String> arguments = before.subList(1, before.size());
-            try {
-                List<String> offered = command.getSuggestions(context, arguments, arguments.size(), token);
-                if (offered != null) {
-                    for (String candidate : offered) {
-                        if (candidate != null && candidate.toLowerCase(Locale.ROOT).startsWith(prefix)) {
-                            candidates.add(candidate);
-                        }
-                    }
-                }
-            } catch (RuntimeException exception) {
-                Gdx.app.error("Commands", "Failed to complete /" + commandName, exception);
-                return CommandCompletion.EMPTY;
-            }
-        }
-        if (candidates.isEmpty()) return CommandCompletion.EMPTY;
-        return new CommandCompletion(start, end, new ArrayList<>(new LinkedHashSet<>(candidates)));
-    }
-
-    private List<String> tokenize (String text) {
-        List<String> tokens = new ArrayList<>();
-        int index = 0;
-        while (index < text.length()) {
-            while (index < text.length() && Character.isWhitespace(text.charAt(index))) index++;
-            if (index >= text.length()) break;
-            int start = index;
-            while (index < text.length() && !Character.isWhitespace(text.charAt(index))) index++;
-            tokens.add(text.substring(start, index));
-        }
-        return tokens;
     }
 }

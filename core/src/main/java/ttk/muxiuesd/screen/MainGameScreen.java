@@ -50,6 +50,7 @@ public class MainGameScreen implements Screen, FixedTickable {
         Entities.init();
         StatusEffects.init();
         Items.init();
+        Commands.init();
         WorldInfoTypes.init();
         ItemGroups.init();
         CraftingRecipes.init();

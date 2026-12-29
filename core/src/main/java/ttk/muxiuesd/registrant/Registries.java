@@ -1,6 +1,7 @@
 package ttk.muxiuesd.registrant;
 
 import game.muxiuesd.bedrockcore.serialization.Codec;
+import ttk.muxiuesd.command.Command;
 import ttk.muxiuesd.audio.AudioHolder;
 import ttk.muxiuesd.id.Identifier;
 import ttk.muxiuesd.interfaces.Registry;
@@ -38,6 +39,7 @@ public class Registries {
     public static final HashMap<RegistryKey<?>, Registry<?>> ALL_REGISTRY = new HashMap<>();
 
     public static final Registry<Codec<?>> CODEC = create(RegistryKeys.CODEC);
+    public static final Registry<Command> COMMAND = create(RegistryKeys.COMMAND);
 
     public static final Registry<Item> ITEM = create(RegistryKeys.ITEM);
     public static final Registry<ItemGroup> ITEM_GROUP = create(RegistryKeys.ITEM_GROUP);

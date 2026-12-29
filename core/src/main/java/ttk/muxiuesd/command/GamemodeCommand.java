@@ -1,27 +1,36 @@
 package ttk.muxiuesd.command;
 
-import ttk.muxiuesd.system.PlayerSystem;
 import ttk.muxiuesd.world.entity.player.GameMode;
-import ttk.muxiuesd.world.entity.player.Player;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** 显式切换当前单机玩家的游戏模式。 */
+/** /gamemode <模式>：通过 PlayerSystem 的显式 setter 设置当前玩家游戏模式。 */
 public final class GamemodeCommand implements Command {
-    @Override
-    public String getName () {
-        return "gamemode";
-    }
-
-    @Override
-    public String getUsage () {
-        return "/gamemode <survival|creative>";
-    }
+    private static final List<CommandParameter> PARAMETERS = List.of(
+        CommandParameter.required("模式", "要切换到的游戏模式（survival 生存模式、creative 创造模式）",
+            (context, precedingArguments, currentArgument) -> suggestModes(currentArgument))
+    );
 
     @Override
     public String getDescription () {
         return "切换当前世界的游戏模式";
+    }
+
+    @Override
+    public List<CommandParameter> getParameters () {
+        return PARAMETERS;
+    }
+
+    private static List<CommandSuggestion> suggestModes (String currentArgument) {
+        List<CommandSuggestion> suggestions = new ArrayList<>();
+        for (GameMode mode : GameMode.values()) {
+            if (SuggestionProvider.matchesPrefix(mode.getId(), currentArgument)) {
+                suggestions.add(new CommandSuggestion(mode.getId(), mode.getDisplayName()));
+            }
+        }
+        return suggestions;
     }
 
     @Override
@@ -39,21 +48,11 @@ public final class GamemodeCommand implements Command {
         if (mode == null) {
             throw new CommandArgumentException("未知的游戏模式：" + raw + "（可用：survival、creative）");
         }
-        PlayerSystem system = context.getPlayerSystem();
-        Player player = context.getPlayer();
-        if (system == null || player == null) {
+        if (context.getPlayerSystem() == null || context.getPlayer() == null) {
             feedback.error("命令执行失败：当前没有可用玩家");
             return;
         }
-        system.setGameMode(mode);
+        context.getPlayerSystem().setGameMode(mode);
         feedback.info("游戏模式已切换为：" + mode.getDisplayName());
-    }
-
-    @Override
-    public List<String> getSuggestions (CommandContext context, List<String> arguments, int argumentIndex, String currentArgument) {
-        if (argumentIndex == 0 && arguments.isEmpty()) {
-            return List.of(GameMode.SURVIVAL.getId(), GameMode.CREATIVE.getId());
-        }
-        return List.of();
     }
 }

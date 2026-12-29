@@ -4,11 +4,6 @@ import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.utils.Array;
 import ttk.muxiuesd.command.CommandContext;
 import ttk.muxiuesd.command.CommandDispatcher;
-import ttk.muxiuesd.command.GamemodeCommand;
-import ttk.muxiuesd.command.GiveCommand;
-import ttk.muxiuesd.command.HelpCommand;
-import ttk.muxiuesd.command.TeleportCommand;
-import ttk.muxiuesd.command.TimeCommand;
 import ttk.muxiuesd.interfaces.Tickable;
 import ttk.muxiuesd.key.InputBinding;
 import ttk.muxiuesd.key.KeyBindings;
@@ -39,7 +34,6 @@ public class ChatSystem extends WorldSystem implements Tickable {
     private long revision;
     private ChatUIScreen chatScreen;
     private ChatHudOverlay hudOverlay;
-    private CommandDispatcher commandDispatcher;
     private String pendingInitialText = "";
 
     public ChatSystem (World world) {
@@ -48,13 +42,6 @@ public class ChatSystem extends WorldSystem implements Tickable {
 
     @Override
     public void initialize () {
-        this.commandDispatcher = new CommandDispatcher();
-        this.commandDispatcher.register(new HelpCommand(this.commandDispatcher));
-        this.commandDispatcher.register(new GamemodeCommand());
-        this.commandDispatcher.register(new TimeCommand());
-        this.commandDispatcher.register(new TeleportCommand());
-        this.commandDispatcher.register(new GiveCommand());
-
         this.chatScreen = new ChatUIScreen(this);
 
         this.hudOverlay = new ChatHudOverlay(this);
@@ -101,7 +88,7 @@ public class ChatSystem extends WorldSystem implements Tickable {
                 String content = submitted.strip();
                 if (!content.isEmpty()) {
                     if (content.startsWith("/")) {
-                        this.commandDispatcher.dispatch(content, new CommandContext(this.getWorld()),
+                        CommandDispatcher.INSTANCE.dispatch(content, new CommandContext(this.getWorld()),
                             (error, message) -> this.addMessage(error ? ChatMessage.Type.ERROR : ChatMessage.Type.SYSTEM, message));
                     } else {
                         this.addMessage(DEFAULT_SENDER, content);
@@ -233,7 +220,7 @@ public class ChatSystem extends WorldSystem implements Tickable {
     }
 
     public CommandDispatcher getCommandDispatcher () {
-        return this.commandDispatcher;
+        return CommandDispatcher.INSTANCE;
     }
 
     @Override

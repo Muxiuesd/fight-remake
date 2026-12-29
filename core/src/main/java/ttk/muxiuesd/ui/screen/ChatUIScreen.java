@@ -4,15 +4,15 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import ttk.muxiuesd.Fight;
-import ttk.muxiuesd.command.CommandCompletion;
+import ttk.muxiuesd.command.CommandAssistant;
 import ttk.muxiuesd.command.CommandContext;
-import ttk.muxiuesd.command.CommandDispatcher;
 import ttk.muxiuesd.registry.Fonts;
 import ttk.muxiuesd.system.ChatSystem;
 import ttk.muxiuesd.ui.abs.FightUIScreen;
 import ttk.muxiuesd.ui.components.ChatHudOverlay;
 import ttk.muxiuesd.ui.components.ChatScrollBar;
 import ttk.muxiuesd.ui.components.FightUITextField;
+import ttk.muxiuesd.ui.components.chat.ChatCommandHintsOverlay;
 import ttk.muxiuesd.ui.text.Text;
 import ttk.muxiuesd.util.Util;
 
@@ -40,11 +40,10 @@ public class ChatUIScreen extends FightUIScreen {
     private String submittedText;
     /** 本屏幕当前是否已由GUISystem显示；隐藏时不会按聊天内容重新挂载滚动条。 */
     private boolean shown;
-    /** 连续按Tab时沿用的同一份候选，以及上一次替换后的文本和光标。 */
-    private CommandCompletion completion;
-    private String completionAppliedText;
-    private int completionAppliedCursor = -1;
-    private int completionIndex = -1;
+    /** 命令参数候选项和当前选中项；↑↓只改高亮，Tab才把选中项写回输入框。 */
+    private final CommandAssistant commandAssistant;
+    /** 独立的只读提示层，不是聊天消息，不获得焦点。 */
+    private final ChatCommandHintsOverlay commandHintsOverlay;
 
 
     public ChatUIScreen (ChatSystem chatSystem) {
@@ -59,9 +58,13 @@ public class ChatUIScreen extends FightUIScreen {
         this.inputTextField = new FightUITextField(100f, TEXT_FIELD_UI_HEIGHT, Fonts.MC);
         this.inputTextField.setMaxLength(CHAT_INPUT_MAX_LENGTH);
         this.inputTextField.setPadding(2f, 2f);
+        this.commandAssistant = new CommandAssistant(this.chatSystem.getCommandDispatcher(),
+            new CommandContext(this.chatSystem.getWorld()));
+        this.commandHintsOverlay = new ChatCommandHintsOverlay(this.commandAssistant);
 
         this.addComponent(this.chatHudOverlay);
         this.addComponent(this.inputTextField);
+        this.addComponent(this.commandHintsOverlay);
 
         //文本框加入延迟队列后再移除，使其立即绑定到本屏幕；打开时焦点组件才能转发输入。
         this.handleDelayEvents();
@@ -77,12 +80,14 @@ public class ChatUIScreen extends FightUIScreen {
         //super.show会按最新GUI视口resize，重置滚动放在其后才能用本次窗口宽度计算最新位置。
         this.chatHudOverlay.resetScroll();
         this.syncChatScrollBarAttachment();
+        this.syncCommandAssistant();
         this.setFocusComponent(this.inputTextField);
     }
 
     @Override
     public void hide () {
         this.shown = false;
+        this.commandHintsOverlay.setVisible(false);
         this.syncChatScrollBarAttachment();
         super.hide();
     }
@@ -96,6 +101,7 @@ public class ChatUIScreen extends FightUIScreen {
         this.inputTextField.setSize(fieldWidth, TEXT_FIELD_UI_HEIGHT);
         this.inputTextField.setPosition(-fieldWidth / 2f, -height / 2f + BOTTOM_MARGIN);
         this.syncChatScrollBarAttachment();
+        this.syncCommandAssistant();
     }
 
     /** 在界面已经显示并聚焦输入框之后，用一次初始文本替换刚被清空的输入内容。 */
@@ -106,7 +112,7 @@ public class ChatUIScreen extends FightUIScreen {
         }
         this.inputTextField.setText(initialText);
         this.inputTextField.setCursorIndex(this.inputTextField.getText().length());
-        this.clearCompletionState();
+        this.syncCommandAssistant();
     }
 
     @Override
@@ -118,6 +124,7 @@ public class ChatUIScreen extends FightUIScreen {
         if (this.getFocusComponent() != this.inputTextField) {
             this.setFocusComponent(this.inputTextField);
         }
+        this.syncCommandAssistant();
     }
 
     @Override
@@ -137,8 +144,18 @@ public class ChatUIScreen extends FightUIScreen {
      */
     @Override
     public boolean keyDown (int keycode) {
+        if (keycode == Input.Keys.UP) {
+            this.syncCommandAssistant();
+            this.commandAssistant.selectPrevious();
+            return true;
+        }
+        if (keycode == Input.Keys.DOWN) {
+            this.syncCommandAssistant();
+            this.commandAssistant.selectNext();
+            return true;
+        }
         if (keycode == Input.Keys.TAB) {
-            this.completeInput();
+            this.confirmCompletion();
             return true;
         }
         if (keycode == Input.Keys.ENTER) {
@@ -206,46 +223,26 @@ public class ChatUIScreen extends FightUIScreen {
         return true;
     }
 
-    /**
-     * 用命令系统的候选替换光标所在词。只改文本框，不提交；连续按Tab在同一批候选中循环。
-     */
-    private void completeInput () {
-        CommandDispatcher dispatcher = this.chatSystem.getCommandDispatcher();
-        if (dispatcher == null) return;
-
-        String text = this.inputTextField.getText();
-        int cursor = this.inputTextField.getCursorIndex();
-        CommandCompletion offered = this.completion;
-        int index;
-        if (offered != null && !offered.isEmpty()
-            && text.equals(this.completionAppliedText)
-            && cursor == this.completionAppliedCursor) {
-            index = (this.completionIndex + 1) % offered.candidates().size();
-        } else {
-            offered = dispatcher.complete(text, cursor, new CommandContext(this.chatSystem.getWorld()));
-            if (offered == null || offered.isEmpty()) {
-                this.clearCompletionState();
-                return;
-            }
-            index = 0;
-        }
-
-        String candidate = offered.candidates().get(index);
-        String completedText = text.substring(0, offered.start()) + candidate
-            + text.substring(offered.end());
-        this.inputTextField.setText(completedText);
-        this.inputTextField.setCursorIndex(offered.start() + candidate.length());
-        this.completion = offered;
-        this.completionAppliedText = this.inputTextField.getText();
-        this.completionAppliedCursor = this.inputTextField.getCursorIndex();
-        this.completionIndex = index;
+    /** 让命令提示追上输入框当前的文本与真实光标位置；相同状态不会重置候选高亮。 */
+    private void syncCommandAssistant () {
+        this.commandAssistant.refresh(this.inputTextField.getText(), this.inputTextField.getCursorIndex());
+        this.commandHintsOverlay.updateLayout(this.inputTextField.getX(), this.inputTextField.getWidth(),
+            this.inputTextField.getY(), this.inputTextField.getHeight());
     }
 
-    private void clearCompletionState () {
-        this.completion = null;
-        this.completionAppliedText = null;
-        this.completionAppliedCursor = -1;
-        this.completionIndex = -1;
+    /**
+     * Tab确认候选：只替换光标所在的整个词并把光标移到下一个参数，不提交、不切换屏幕。
+     * 上/下键只改变候选高亮，不会提前修改正在输入的文本。
+     */
+    private void confirmCompletion () {
+        this.syncCommandAssistant();
+        CommandAssistant.CompletionResult result = this.commandAssistant.confirm();
+        if (result == null) return;
+        //补全会把词替换成完整值，必要时还会追加分隔空格；不能借这条路径突破聊天输入上限。
+        if (result.text().length() > this.inputTextField.getMaxLength()) return;
+        this.inputTextField.setText(result.text());
+        this.inputTextField.setCursorIndex(result.cursor());
+        this.syncCommandAssistant();
     }
 
     /**
@@ -312,7 +309,6 @@ public class ChatUIScreen extends FightUIScreen {
         this.submitRequested = false;
         this.cancelRequested = false;
         this.submittedText = null;
-        this.clearCompletionState();
     }
 
     public ChatHudOverlay getChatHudOverlay() {
