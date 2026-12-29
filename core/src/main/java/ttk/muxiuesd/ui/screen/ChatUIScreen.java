@@ -38,7 +38,7 @@ public class ChatUIScreen extends FightUIScreen {
     private boolean submitRequested;
     private boolean cancelRequested;
     private String submittedText;
-    /** 本屏幕当前是否已由GUISystem显示；隐藏时不会按聊天内容重新挂载滚动条。 */
+    /** 本屏幕当前是否已由GUISystem显示；隐藏时所有子组件都不属于本屏幕。 */
     private boolean shown;
     /** 命令参数候选项和当前选中项；↑↓只改高亮，Tab才把选中项写回输入框。 */
     private final CommandAssistant commandAssistant;
@@ -62,33 +62,27 @@ public class ChatUIScreen extends FightUIScreen {
             new CommandContext(this.chatSystem.getWorld()));
         this.commandHintsOverlay = new ChatCommandHintsOverlay(this.commandAssistant);
 
-        this.addComponent(this.chatHudOverlay);
-        this.addComponent(this.inputTextField);
-        this.addComponent(this.commandHintsOverlay);
-
-        //文本框加入延迟队列后再移除，使其立即绑定到本屏幕；打开时焦点组件才能转发输入。
-        this.handleDelayEvents();
+        //组件都先不挂载；打开后由 syncChatInterface 按当前界面状态需要加入。
     }
 
     @Override
     public void show () {
-        this.shown = true;
         this.clearRequestState();
-        this.inputTextField.setText("");
         this.inputTextField.setTipText(Text.ofText(Fight.ID("chat_input_tip")).getString());
+        //调用方在切屏前已放入本次的初始文本；此时 shown 仍为 false，首次布局不会先挂出聊天历史。
         super.show();
-        //super.show会按最新GUI视口resize，重置滚动放在其后才能用本次窗口宽度计算最新位置。
+        this.shown = true;
+        //super.show已按最新GUI视口布局；重置滚动后才根据命令上下文或普通聊天挂载子组件。
         this.chatHudOverlay.resetScroll();
-        this.syncChatScrollBarAttachment();
-        this.syncCommandAssistant();
+        this.syncChatInterface();
         this.setFocusComponent(this.inputTextField);
     }
 
     @Override
     public void hide () {
         this.shown = false;
-        this.commandHintsOverlay.setVisible(false);
-        this.syncChatScrollBarAttachment();
+        //先声明所有子组件都不再需要并立即结算，再交给父类清理焦点和输入处理器。
+        this.syncChatInterface();
         super.hide();
     }
 
@@ -100,11 +94,13 @@ public class ChatUIScreen extends FightUIScreen {
         float fieldWidth = Math.max(0f, width - SIDE_MARGIN * 2f);
         this.inputTextField.setSize(fieldWidth, TEXT_FIELD_UI_HEIGHT);
         this.inputTextField.setPosition(-fieldWidth / 2f, -height / 2f + BOTTOM_MARGIN);
-        this.syncChatScrollBarAttachment();
-        this.syncCommandAssistant();
+        this.syncChatInterface();
     }
 
-    /** 在界面已经显示并聚焦输入框之后，用一次初始文本替换刚被清空的输入内容。 */
+    /**
+     * 设置本次打开聊天界面的初始文本。由 ChatSystem 在切换屏幕前调用，
+     * 因而第一次同步布局就能用正确的命令/普通聊天上下文决定挂载哪些组件。
+     */
     public void setInitialText (String text) {
         String initialText = text == null ? "" : text;
         if (initialText.length() > CHAT_INPUT_MAX_LENGTH) {
@@ -112,19 +108,18 @@ public class ChatUIScreen extends FightUIScreen {
         }
         this.inputTextField.setText(initialText);
         this.inputTextField.setCursorIndex(this.inputTextField.getText().length());
-        this.syncCommandAssistant();
+        this.syncChatInterface();
     }
 
     @Override
     public void update (float delta) {
-        this.syncChatScrollBarAttachment();
+        this.syncChatInterface();
         super.update(delta);
-        this.syncChatScrollBarAttachment();
         //空白点击等操作会清除屏幕焦点；聊天界面要求文本框始终聚焦。
         if (this.getFocusComponent() != this.inputTextField) {
             this.setFocusComponent(this.inputTextField);
         }
-        this.syncCommandAssistant();
+        this.syncChatInterface();
     }
 
     @Override
@@ -145,13 +140,15 @@ public class ChatUIScreen extends FightUIScreen {
     @Override
     public boolean keyDown (int keycode) {
         if (keycode == Input.Keys.UP) {
-            this.syncCommandAssistant();
+            this.syncChatInterface();
             this.commandAssistant.selectPrevious();
+            this.syncChatInterface();
             return true;
         }
         if (keycode == Input.Keys.DOWN) {
-            this.syncCommandAssistant();
+            this.syncChatInterface();
             this.commandAssistant.selectNext();
+            this.syncChatInterface();
             return true;
         }
         if (keycode == Input.Keys.TAB) {
@@ -171,6 +168,7 @@ public class ChatUIScreen extends FightUIScreen {
             return true;
         }
         super.keyDown(keycode);
+        this.syncChatInterface();
         return true;
     }
 
@@ -183,6 +181,7 @@ public class ChatUIScreen extends FightUIScreen {
     @Override
     public boolean keyTyped (char character) {
         super.keyTyped(character);
+        this.syncChatInterface();
         return true;
     }
 
@@ -219,15 +218,45 @@ public class ChatUIScreen extends FightUIScreen {
     @Override
     public boolean scrolled (float amountX, float amountY) {
         //焦点在输入框时，UIScreen只会把滚轮转发给它；历史滚动必须直接交给消息栏。
-        this.chatHudOverlay.scrollByWheel(amountY);
+        this.syncChatInterface();
+        if (this.shown && !this.commandAssistant.isCommandContext() && this.hasComponent(this.chatHudOverlay)) {
+            this.chatHudOverlay.scrollByWheel(amountY);
+        }
         return true;
     }
 
-    /** 让命令提示追上输入框当前的文本与真实光标位置；相同状态不会重置候选高亮。 */
-    private void syncCommandAssistant () {
+    /**
+     * 按输入框当前的文本、光标和界面状态统一安排聊天屏的全部子组件。
+     * <p>命令上下文只可能挂载只读提示层，普通上下文只可能挂载历史消息和滚动条；两者的窗口
+     * 共用 ChatDisplayLayout 的行高和行数预算。每次先布局再声明，随后立即结算同一套延迟增删，
+     * 所以组件是否真的在 components 中始终只反映此刻的需求，不靠 visible/enabled 假隐藏。</p>
+     */
+    private void syncChatInterface () {
         this.commandAssistant.refresh(this.inputTextField.getText(), this.inputTextField.getCursorIndex());
-        this.commandHintsOverlay.updateLayout(this.inputTextField.getX(), this.inputTextField.getWidth(),
-            this.inputTextField.getY(), this.inputTextField.getHeight());
+        boolean commandContext = this.commandAssistant.isCommandContext();
+        //即使消息栏暂时不在集合里，也要同步到最新视口，重新加入时才能立即以正确尺寸参与布局。
+        this.chatHudOverlay.resize(this.viewportWidth, this.viewportHeight);
+        boolean hintFits = this.commandHintsOverlay.updateLayout(this.inputTextField.getX(),
+            this.inputTextField.getWidth(), this.viewportHeight);
+
+        boolean historyRequired = this.shown && !commandContext
+            && this.chatSystem.isMessageBarVisible()
+            && this.chatHudOverlay.getVisibleRowCapacity() > 0;
+        boolean hintRequired = this.shown && commandContext && hintFits;
+        boolean scrollBarRequired = historyRequired && this.chatHudOverlay.isScrollBarVisible();
+        if (scrollBarRequired) {
+            this.chatScrollBar.updateBounds();
+        } else {
+            //滚动条被移出时不能保留拖动/悬停状态；再次需要时由原对象重新加入。
+            this.chatScrollBar.setMouseOver(false);
+            this.chatScrollBar.setClicked(false);
+        }
+
+        this.syncComponentAttachment(this.inputTextField, this.shown);
+        this.syncComponentAttachment(this.chatHudOverlay, historyRequired);
+        this.syncComponentAttachment(this.chatScrollBar, scrollBarRequired);
+        this.syncComponentAttachment(this.commandHintsOverlay, hintRequired);
+        this.handleDelayEvents();
     }
 
     /**
@@ -235,43 +264,14 @@ public class ChatUIScreen extends FightUIScreen {
      * 上/下键只改变候选高亮，不会提前修改正在输入的文本。
      */
     private void confirmCompletion () {
-        this.syncCommandAssistant();
+        this.syncChatInterface();
         CommandAssistant.CompletionResult result = this.commandAssistant.confirm();
         if (result == null) return;
         //补全会把词替换成完整值，必要时还会追加分隔空格；不能借这条路径突破聊天输入上限。
         if (result.text().length() > this.inputTextField.getMaxLength()) return;
         this.inputTextField.setText(result.text());
         this.inputTextField.setCursorIndex(result.cursor());
-        this.syncCommandAssistant();
-    }
-
-    /**
-     * 让滚动条组件是否属于本屏幕与它当前是否应该出现保持一致。
-     * <p>没有消息、内容未超过可显示窗口、视口高度不足或聊天屏幕已隐藏时，组件会真正从
-     * 组件集合中移除；之后再次需要时重新加入。UIScreen的增删默认延迟到下一次update，
-     * 这里立即结算，避免不必要时还保留一个只切换visible/enabled的组件。
-     */
-    private void syncChatScrollBarAttachment () {
-        boolean required = this.shown && this.chatHudOverlay.isScrollBarVisible();
-        boolean attached = this.hasComponent(this.chatScrollBar);
-        if (required == attached) {
-            if (attached) this.chatScrollBar.updateBounds();
-            return;
-        }
-
-        if (required) {
-            this.chatScrollBar.updateBounds();
-            this.chatScrollBar.setVisible(true);
-            this.chatScrollBar.setEnabled(true);
-            this.addComponent(this.chatScrollBar);
-        } else {
-            this.chatScrollBar.setMouseOver(false);
-            this.chatScrollBar.setClicked(false);
-            this.chatScrollBar.setVisible(false);
-            this.chatScrollBar.setEnabled(false);
-            this.removeComponent(this.chatScrollBar);
-        }
-        this.handleDelayEvents();
+        this.syncChatInterface();
     }
 
     /**记录一次提交请求，并保存此刻输入框里的完整文本。*/

@@ -3,14 +3,10 @@ package ttk.muxiuesd.command;
 import ttk.muxiuesd.id.Identifier;
 import ttk.muxiuesd.registrant.Registries;
 import ttk.muxiuesd.world.entity.player.Player;
-import ttk.muxiuesd.world.item.abs.Item;
 import ttk.muxiuesd.world.item.ItemStack;
+import ttk.muxiuesd.world.item.abs.Item;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 
 /**
  * /give <物品ID> [数量]：物品 ID 严格使用 Registries.ITEM 的完整命名空间:路径，
@@ -94,7 +90,7 @@ public final class GiveCommand implements Command {
             }
         }
 
-        String message = "已给予物品：" + itemId + " × " + count;
+        String message = "已给予物品：" + itemId + " 数量：" + count;
         if (dropped > 0) {
             message += "（背包放入 " + inserted + "，掉落 " + dropped + "）";
         }

@@ -2,13 +2,12 @@ package ttk.muxiuesd.ui.components;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.math.GridPoint2;
 import com.badlogic.gdx.utils.Array;
 import game.muxiuesd.bedrockcore.app.ui.abs.UIComponent;
 import game.muxiuesd.bedrockcore.app.ui.components.UIPanel;
-import ttk.muxiuesd.registry.Fonts;
 import ttk.muxiuesd.system.ChatSystem;
+import ttk.muxiuesd.ui.components.chat.ChatDisplayLayout;
 import ttk.muxiuesd.ui.components.chat.ChatMessage;
 import ttk.muxiuesd.ui.components.chat.ChatMessageWidget;
 import ttk.muxiuesd.util.Util;
@@ -34,15 +33,9 @@ import java.util.Set;
  */
 public class ChatHudOverlay extends UIPanel {
     /** 消息栏窗口中最多包含的排版显示行数，不是逻辑消息条数。 */
-    public static final int MAX_VISIBLE_ROWS = 16;
+    public static final int MAX_VISIBLE_ROWS = ChatDisplayLayout.MAX_VISIBLE_ROWS;
     private static final float MARGIN_X = 4f;
-    private static final float BOTTOM_OFFSET = 34f;
-    private static final float TOP_MARGIN = 4f;
     private static final float TEXT_PADDING_X = ChatMessageWidget.TEXT_PADDING_X;
-    private static final float TEXT_PADDING_Y = ChatMessageWidget.TEXT_PADDING_Y;
-    private static final float ROW_SPACING = ChatMessageWidget.ROW_SPACING;
-    private static final int FONT_SIZE = ChatMessageWidget.FONT_SIZE;
-    private static final float FONT_SCALE = ChatMessageWidget.FONT_SCALE;
     /// 每行消息连同文字左右内边距，最多占 GUI 视口宽度的三分之二
     private static final float MESSAGE_MAX_WIDTH_RATIO = 2f / 3f;
 
@@ -203,11 +196,11 @@ public class ChatHudOverlay extends UIPanel {
 
     /** 滚动轨道底边与最新消息的底边对齐。 */
     public float getScrollBarTrackBottom () {
-        return -this.viewportHeight / 2f + BOTTOM_OFFSET;
+        return ChatDisplayLayout.getVisibleAreaBottom(this.viewportHeight);
     }
 
     public float getScrollBarTrackHeight () {
-        return Math.max(0f, this.viewportHeight / 2f - TOP_MARGIN - this.getScrollBarTrackBottom());
+        return ChatDisplayLayout.getVisibleAreaHeight(this.viewportHeight);
     }
 
     /**
@@ -387,23 +380,9 @@ public class ChatHudOverlay extends UIPanel {
 
     /** 以缩放后的字体重新计算行高和最多可显示的行数。 */
     private void recalculateMetrics () {
-        BitmapFont font = Fonts.MC.getFont(FONT_SIZE);
-        font.getData().setScale(FONT_SCALE);
-        try {
-            float rowHeight = font.getLineHeight() + TEXT_PADDING_Y * 2f;
-            this.rowStep = rowHeight + ROW_SPACING;
-            float availableHeight = this.viewportHeight / 2f - TOP_MARGIN
-                - (-this.viewportHeight / 2f + BOTTOM_OFFSET);
-            int capacity;
-            if (availableHeight < rowHeight || this.rowStep <= 0f) {
-                capacity = 0;
-            } else {
-                capacity = Math.max(0, (int) Math.floor((availableHeight + ROW_SPACING) / this.rowStep));
-            }
-            this.visibleRowCapacity = Math.min(MAX_VISIBLE_ROWS, capacity);
-        } finally {
-            font.getData().setScale(1f);
-        }
+        float lineHeight = ChatDisplayLayout.measureLineHeight();
+        this.rowStep = ChatDisplayLayout.getRowStep(lineHeight);
+        this.visibleRowCapacity = ChatDisplayLayout.getVisibleRowCapacity(this.viewportHeight, lineHeight);
     }
 
     private float calculateMaxTextWidth () {
@@ -452,7 +431,7 @@ public class ChatHudOverlay extends UIPanel {
             int visibleEnd = Math.min(end, windowEnd);
             if (visibleStart < visibleEnd) {
                 widget.showRows(visibleStart - start, visibleEnd - visibleStart);
-                float localBottom = BOTTOM_OFFSET + (windowEnd - visibleEnd) * this.rowStep;
+                float localBottom = ChatDisplayLayout.BOTTOM_OFFSET + (windowEnd - visibleEnd) * this.rowStep;
                 widget.setPosition(stackLocalX, localBottom);
             } else {
                 widget.clearVisibleRows();

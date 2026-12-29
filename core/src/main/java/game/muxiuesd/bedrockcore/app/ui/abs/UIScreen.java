@@ -77,6 +77,40 @@ public abstract class UIScreen
     }
 
     /**
+     * 幂等地声明一个组件此刻是否应该属于本屏幕。
+     * <p>组件只在需要它的界面状态下才会加入组件集合；不需要时真正移除，而不是只把
+     * {@code visible} 设为 false。结果先写入同一套延迟增删队列，调用方须在安全边界
+     * （不能正在遍历组件集合）调用 {@link #handleDelayEvents()} 结算。重复声明不会重复挂载。</p>
+     *
+     * @param component 要同步的组件
+     * @param required 为 true 时应在集合中，为 false 时不应在集合中
+     * @return 本次调用是否改变了待结算的增删状态
+     */
+    public boolean syncComponentAttachment (UIComponent component, boolean required) {
+        if (component == null) throw new IllegalArgumentException("component must not be null");
+        boolean attached = this.components.contains(component);
+        if (required) {
+            boolean changed = this.delayRemoveComponents.remove(component);
+            if (attached) {
+                //清理同一组件遗留的重复挂载请求，保证只存在一种待结算状态。
+                changed |= this.delayAddComponents.remove(component);
+            } else {
+                changed |= this.delayAddComponents.add(component);
+            }
+            return changed;
+        }
+
+        boolean changed = this.delayAddComponents.remove(component);
+        if (attached) {
+            changed |= this.delayRemoveComponents.add(component);
+        } else {
+            //已经不在集合中，不需要排队移除。
+            changed |= this.delayRemoveComponents.remove(component);
+        }
+        return changed;
+    }
+
+    /**
      * UIScreen的核心更新逻辑
      * */
     @Override

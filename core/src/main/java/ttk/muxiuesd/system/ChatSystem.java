@@ -74,8 +74,10 @@ public class ChatSystem extends WorldSystem implements Tickable {
             if (this.chatScreen != null
                 && guiSystem.getCurScreen() == PlayerSystem.PLAYER_HUD_SCREEN
                 && !InputBinding.isCaptured()) {
-                guiSystem.setCurScreen(this.chatScreen);
+                //先预填再显示：show会同步布局，首次同步就要按命令上下文决定是否显示历史。
                 this.chatScreen.setInitialText(initialText);
+                guiSystem.setCurScreen(this.chatScreen);
+                this.syncHudOverlayAttachment();
                 return;
             }
         }
@@ -85,6 +87,7 @@ public class ChatSystem extends WorldSystem implements Tickable {
             if (submitted != null) {
                 //先回到HUD，再写入消息，这样倒计时与HUD消息栏从本帧同时生效。
                 guiSystem.setCurScreen(PlayerSystem.PLAYER_HUD_SCREEN);
+                this.syncHudOverlayAttachment();
                 String content = submitted.strip();
                 if (!content.isEmpty()) {
                     if (content.startsWith("/")) {
@@ -98,12 +101,17 @@ public class ChatSystem extends WorldSystem implements Tickable {
             }
             if (this.chatScreen.consumeCancelRequest()) {
                 guiSystem.setCurScreen(PlayerSystem.PLAYER_HUD_SCREEN);
+                this.syncHudOverlayAttachment();
                 return;
             }
+            this.syncHudOverlayAttachment();
             return;
         }
 
-        if (guiSystem.getCurScreen() != PlayerSystem.PLAYER_HUD_SCREEN) return;
+        if (guiSystem.getCurScreen() != PlayerSystem.PLAYER_HUD_SCREEN) {
+            this.syncHudOverlayAttachment();
+            return;
+        }
         this.remainingDisplaySeconds = Math.max(0f, this.remainingDisplaySeconds - delta);
         this.syncHudOverlayAttachment();
     }
@@ -167,18 +175,15 @@ public class ChatSystem extends WorldSystem implements Tickable {
         PlayerHUDUIScreen hudScreen = PlayerSystem.PLAYER_HUD_SCREEN;
         if (this.hudOverlay == null || hudScreen == null) return;
 
-        boolean shouldShow = !this.messages.isEmpty() && this.remainingDisplaySeconds > 0f;
-        boolean attached = hudScreen.hasComponent(this.hudOverlay);
-        if (shouldShow == attached) return;
-
-        if (shouldShow) {
-            //HUD未挂载本组件时不会收到resize，重新挂载前按当前视口刷新尺寸。
+        //消息栏只在HUD确为当前屏幕且仍有消息可显示时属于它；聊天屏/其他界面打开后立即移出。
+        boolean shouldShow = GUISystem.getInstance().getCurScreen() == hudScreen
+            && !this.messages.isEmpty() && this.remainingDisplaySeconds > 0f;
+        if (shouldShow && !hudScreen.hasComponent(this.hudOverlay)) {
+            //HUD未挂载本组件时不会收到resize；重新加入前先按当前视口刷新尺寸。
             OrthographicCamera camera = GUICamera.INSTANCE.getCamera();
             this.hudOverlay.resize(camera.viewportWidth, camera.viewportHeight);
-            hudScreen.addComponent(this.hudOverlay);
-        } else {
-            hudScreen.removeComponent(this.hudOverlay);
         }
+        hudScreen.syncComponentAttachment(this.hudOverlay, shouldShow);
         hudScreen.handleDelayEvents();
     }
 

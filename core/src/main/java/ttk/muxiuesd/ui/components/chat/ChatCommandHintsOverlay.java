@@ -22,16 +22,14 @@ import java.util.List;
  * 文本框保持焦点；上/下键由 ChatUIScreen 交给 CommandAssistant，Tab 确认后才写回文本框。</p>
  */
 public final class ChatCommandHintsOverlay extends UIComponent {
-    public static final int FONT_SIZE = 16;
-    public static final float FONT_SCALE = 0.5f;
-    public static final int MAX_VISIBLE_SUGGESTIONS = 6;
+    public static final int FONT_SIZE = ChatDisplayLayout.FONT_SIZE;
+    public static final float FONT_SCALE = ChatDisplayLayout.FONT_SCALE;
 
     private static final float PADDING_X = 4f;
     private static final float PADDING_Y = 3f;
-    private static final float LINE_GAP = 1f;
-    private static final float ROW_PADDING_Y = 1f;
+    private static final float LINE_GAP = ChatDisplayLayout.ROW_SPACING;
+    private static final float ROW_PADDING_Y = ChatDisplayLayout.TEXT_PADDING_Y;
     private static final float DESCRIPTION_GAP = 6f;
-    private static final float INPUT_GAP = 4f;
 
     private static final Color PANEL_COLOR = new Color(0f, 0f, 0f, 0.68f);
     private static final Color SELECTED_ROW_COLOR = new Color(1f, 0.86f, 0.5f, 0.22f);
@@ -45,65 +43,93 @@ public final class ChatCommandHintsOverlay extends UIComponent {
 
     private final CommandAssistant assistant;
     private final GlyphLayout measureLayout = new GlyphLayout();
+    private int totalRows;
+    private int visibleSuggestionCount;
+    private int maximumRowBudget;
+    private float rowHeight;
+    private float rowStep;
 
     public ChatCommandHintsOverlay (CommandAssistant assistant) {
         super(0f, 0f, 0f, 0f, new GridPoint2(1, 1));
         if (assistant == null) throw new IllegalArgumentException("assistant must not be null");
         this.assistant = assistant;
         this.setEnabled(false);
-        this.setVisible(false);
         // 消息历史和输入框都使用默认层级；提示层后绘制，浮在历史记录之上。
         this.setZIndex(100);
     }
 
     /**
-     * 根据输入框的位置和宽度摆放提示层。每次文本或光标变化后由聊天屏调用；
-     * 隐藏时只同步可见性，不改变聊天历史、输入框焦点或文本。
+     * 根据输入框的位置、宽度和视口高度布置提示层，并计算整个提示需要占用几行。
+     * <p>提示层的全部行（用法、参数说明、候选标题和候选）都共用聊天栏的行高、行距和
+     * 最高高度预算；预算内可显示的候选数量由剩余行数决定，不再固定为某个条数。
+     * 这里只更新状态和尺寸，不切换 {@code visible}：是否属于聊天屏的组件集合由
+     * {@code ChatUIScreen} 按本方法返回值决定。</p>
+     *
+     * @return 提示在共同的行预算内能完整放下时为 true；普通聊天或放不下时为 false
      */
-    public void updateLayout (float inputX, float inputWidth, float inputBottom, float inputHeight) {
-        if (!this.assistant.isCommandContext() || inputWidth <= 0f) {
-            this.setVisible(false);
-            return;
-        }
+    public boolean updateLayout (float inputX, float inputWidth, float viewportHeight) {
+        this.totalRows = 0;
+        this.visibleSuggestionCount = 0;
+        this.maximumRowBudget = 0;
+        if (!this.assistant.isCommandContext() || inputWidth <= 0f) return false;
 
-        BitmapFont font = Fonts.MC.getFont(FONT_SIZE);
-        font.getData().setScale(FONT_SCALE);
-        float lineHeight;
-        try {
-            lineHeight = font.getLineHeight();
-        } finally {
-            font.getData().setScale(1f);
-        }
+        float lineHeight = ChatDisplayLayout.measureLineHeight();
+        this.rowHeight = ChatDisplayLayout.getRowHeight(lineHeight);
+        this.rowStep = ChatDisplayLayout.getRowStep(lineHeight);
+        float budgetHeight = ChatDisplayLayout.getMaximumVisibleHeight(viewportHeight, lineHeight);
+        int maxRows = (int) Math.floor((budgetHeight - PADDING_Y * 2f + LINE_GAP) / this.rowStep);
+        while (maxRows > 0 && this.getPanelHeight(maxRows) > budgetHeight) maxRows--;
+        this.maximumRowBudget = Math.max(0, maxRows);
+        if (this.maximumRowBudget == 0) return false;
 
-        int rows = this.getRowCount();
-        float rowHeight = lineHeight + ROW_PADDING_Y * 2f;
-        float height = PADDING_Y * 2f + rows * rowHeight + Math.max(0, rows - 1) * LINE_GAP;
-        this.setSize(inputWidth, height);
-        this.setPosition(inputX, inputBottom + inputHeight + INPUT_GAP);
-        this.setVisible(true);
-    }
-
-    private int getRowCount () {
         List<CommandSuggestion> suggestions = this.assistant.getSuggestions();
-        if (this.assistant.isRootContext()) {
-            return 1 + (suggestions.isEmpty() ? 1 : this.getVisibleSuggestionCount());
+        boolean hasCandidateList = this.hasCandidateList(suggestions);
+        int fixedRows = this.getFixedRowCount(suggestions, hasCandidateList);
+        // 有候选时至少要能显示当前选中项所在的一行，否则整个提示不挂载。
+        if (fixedRows + (hasCandidateList ? 1 : 0) > this.maximumRowBudget) return false;
+        if (hasCandidateList) {
+            this.visibleSuggestionCount = Math.min(suggestions.size(), this.maximumRowBudget - fixedRows);
         }
-        if (this.assistant.isUnknownCommand()) return 1;
-
-        // 完整用法和当前参数说明始终显示。
-        int rows = 2;
-        if (this.assistant.getCurrentParameter() != null) {
-            rows += suggestions.isEmpty() ? 1 : 1 + this.getVisibleSuggestionCount();
-        }
-        return rows;
+        this.totalRows = fixedRows + this.visibleSuggestionCount;
+        this.setSize(inputWidth, this.getPanelHeight(this.totalRows));
+        this.setPosition(inputX, ChatDisplayLayout.getVisibleAreaBottom(viewportHeight));
+        return true;
     }
 
-    private int getVisibleSuggestionCount () {
-        return Math.min(MAX_VISIBLE_SUGGESTIONS, this.assistant.getSuggestions().size());
+    private float getPanelHeight (int rows) {
+        return PADDING_Y * 2f + rows * this.rowHeight + Math.max(0, rows - 1) * LINE_GAP;
+    }
+
+    private boolean hasCandidateList (List<CommandSuggestion> suggestions) {
+        if (suggestions.isEmpty()) return false;
+        if (this.assistant.isRootContext()) return true;
+        return !this.assistant.isUnknownCommand() && !this.assistant.isExcessArguments()
+            && this.assistant.getCurrentParameter() != null;
+    }
+
+    /** 固定说明行数，不包含可滚动的候选行；候选区还须给选中项留至少一行。 */
+    private int getFixedRowCount (List<CommandSuggestion> suggestions, boolean hasCandidateList) {
+        if (this.assistant.isRootContext()) return hasCandidateList ? 1 : 2;
+        if (this.assistant.isUnknownCommand()) return 1;
+        // 普通命令：完整用法 + 当前状态/说明。有当前参数时还要一行参数说明或候选标题。
+        if (this.assistant.isExcessArguments() || this.assistant.getCurrentParameter() == null) return 2;
+        return 3;
+    }
+
+    public int getVisibleSuggestionCount () {
+        return this.visibleSuggestionCount;
+    }
+
+    public int getTotalRowCount () {
+        return this.totalRows;
+    }
+
+    public int getMaximumRowBudget () {
+        return this.maximumRowBudget;
     }
 
     /** 选中项始终位于可见窗口内；所有候选仍可用上/下键循环选择。 */
-    private int getVisibleSuggestionStart () {
+    public int getVisibleSuggestionStart () {
         int total = this.assistant.getSuggestions().size();
         int count = this.getVisibleSuggestionCount();
         if (count <= 0) return 0;
@@ -114,7 +140,7 @@ public final class ChatCommandHintsOverlay extends UIComponent {
 
     @Override
     public void draw (Batch batch, UIPanel parent) {
-        if (!this.isVisible() || !this.assistant.isCommandContext()) return;
+        if (!this.assistant.isCommandContext() || this.totalRows <= 0) return;
 
         BitmapFont font = Fonts.MC.getFont(FONT_SIZE);
         font.getData().setScale(FONT_SCALE);
@@ -127,8 +153,8 @@ public final class ChatCommandHintsOverlay extends UIComponent {
             batch.setColor(Color.WHITE);
 
             float rowTop = y + this.getHeight() - PADDING_Y;
-            float rowHeight = font.getLineHeight() + ROW_PADDING_Y * 2f;
-            float rowStep = rowHeight + LINE_GAP;
+            float rowHeight = this.rowHeight;
+            float rowStep = this.rowStep;
             if (this.assistant.isRootContext()) {
                 this.drawRootRows(batch, font, x, width, rowTop, rowHeight, rowStep);
             } else if (this.assistant.isUnknownCommand()) {
