@@ -1,6 +1,6 @@
 # 模块逻辑链索引
 
-本目录把项目拆成 **15 个模块**，每个模块一份文档，写清三件事：
+本目录把项目拆成 **16 个模块**，每个模块一份文档，写清三件事：
 
 1. **它自己怎么运转**（逻辑链条，带 `文件:行`）；
 2. **它和谁联动**（上游谁调它、下游它调谁、共享哪些数据）；
@@ -33,17 +33,19 @@
 | 13 | [13-合成烧炼生成与寻路.md](13-合成烧炼生成与寻路.md) | 配方注册表、工作台/熔炉、刷怪、`FlowField`/`PathfindingSystem` | 03/05/07/08 | 07/12 |
 | 14 | [14-mod资源与启动器.md](14-mod资源与启动器.md) | `ModLoader`/`ModLibManager`、`FightAssetManager`、`Lwjgl3Launcher` | 01/02 | 02/09 |
 | 15 | [15-战利品表.md](15-战利品表.md) | `LootTable`/`LootGroup`/`LootEntry`/`LootGenerator`、方块/实体/钓鱼三类表与注册 | 02/05/06/07/08 | 05/06/07/08 |
+| 16 | [16-聊天与命令.md](16-聊天与命令.md) | `ChatSystem`、`ChatUIScreen`/`ChatHudOverlay`/`ChatMessageWidget`/`ChatScrollBar`/`ChatCommandHintsOverlay`、`Command`/`CommandDispatcher`/`CommandAssistant`、`Registries.COMMAND`/`Commands`、输入独占与组件挂载同步 | 01/03/04/05/07/08/10 | 10（GUI 渲染） |
 
 ## 推荐阅读顺序
 
 **想快速理解"一帧发生了什么"**：01 → 03 → 04 → 05 → 07 → 09。
 **想改玩法**：06 → 08 → 07（方块/物品/实体三件套，全部从 `ChunkSystem` 或 `LivingEntity` 进出）。
 **想改存档**：02 → 12 → 05（注册表决定能解出什么，`CodecChunk` 决定怎么解）。
-**想改界面**：10 → 01（UI 在 `GUISystem.update` 里先于世界更新，会门控世界输入）。
+**想改界面/输入**：10 → 16 → 01（UI 在 `GUISystem.update` 里先于世界更新，聊天等模态屏通过 `InputBinding` 独占输入）。
+**想改命令/聊天**：16 → 10 → 08（命令注册在 `Registries.COMMAND`，聊天屏复用 `UIScreen` 延迟增删与 `FightUITextField`）。
 
 ## 记号约定
 
-- `文件.java:行` —— 顶点到具体行，可直接 grep；行号以当前 `develop` 分支 `a3c6e91` 为准。
+- `文件.java:行` —— 指向具体文件方法；行号可能随源码演进变化，以当前工作树为准（最近校对：2026-12-29，HEAD `1c8f308`）。
 - `【清单 H23】` —— `docs/问题清单.md` 已有编号；`D*` 见评审文档 §1.7；`N*` 见 §4.3；`B*` 见 §3。
 - 「**刻意设计**」= 注释里写明了意图且实现一致；「**代价**」= 这种设计必然带来的副作用，不是 bug。
 

@@ -57,6 +57,7 @@ public abstract class UIScreen
      * 被隐藏时调用
      * */
     public void hide () {
+        this.setMouseOver(false);
         this.getComponents().forEach(uiComponent -> {
             uiComponent.setMouseOver(false);
             uiComponent.setClicked(false);
@@ -64,6 +65,36 @@ public abstract class UIScreen
         //隐藏屏幕时清空焦点，防止焦点组件残留
         this.setFocusComponent(null);
         this.dragComponent = null;
+    }
+
+    /**
+     * 判断鼠标是否位于当前屏幕的可交互顶层 UI 组件上
+     * <p>
+     * 纯几何查询，不触发组件回调也不修改任何状态；命中规则与 {@link #update(float)} 的顶层判定保持一致。
+     * 拖拽捕获期间即使鼠标移出组件矩形，仍视为鼠标在 UI 上。
+     *
+     * @param mouseX           GUI 相机坐标下的鼠标横坐标
+     * @param mouseY           GUI 相机坐标下的鼠标纵坐标
+     * @param leftMousePressed 当前是否按住鼠标左键
+     * @return 鼠标位于 UI 上返回 true
+     * */
+    public boolean isPointerOverUI (float mouseX, float mouseY, boolean leftMousePressed) {
+        if (this.dragComponent != null && leftMousePressed) {
+            return true;
+        }
+
+        for (UIComponent uiComponent : this.getComponents()) {
+            if (!uiComponent.isEnabled() || !uiComponent.isVisible()) continue;
+            if (uiComponent.getInteractGridSize() == null) continue;
+
+            float x = uiComponent.getX();
+            float y = uiComponent.getY();
+            if (mouseX >= x && mouseX < x + uiComponent.getWidth()
+                && mouseY >= y && mouseY < y + uiComponent.getHeight()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -197,8 +228,6 @@ public abstract class UIScreen
                     uiComponent.click(this.interactGrid, Input.Buttons.RIGHT);
                     clickFlag = true;
                 }
-                //这个ui屏幕的状态变成被鼠标覆盖
-                this.setMouseOver(true);
             }else {
                 //鼠标不在ui的区域上
                 if (this.dragComponent != uiComponent) {
@@ -226,9 +255,15 @@ public abstract class UIScreen
                     this.mouseUIPosition.y - this.dragComponent.getY()
                 );
                 clickFlag = true;
-                this.setMouseOver(true);
             }
         }
+
+        //屏幕级命中状态统一由纯检测计算，避免与 tick 的查询规则不一致
+        this.setMouseOver(this.isPointerOverUI(
+            this.mouseUIPosition.x,
+            this.mouseUIPosition.y,
+            Gdx.input.isButtonPressed(Input.Buttons.LEFT)
+        ));
 
         if (!clickFlag) {
             if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) {

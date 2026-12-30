@@ -15,10 +15,10 @@ FightCore.create()
  │   ├─ Fonts.init()                ← 字体
  │   ├─ FI18N.init()                ← 语言包
  │   ├─ EventTypes.init()           ← 事件类型字符串
- │   ├─ RegistrantGroup.init()      ← 注册器（决定注册顺序）
  │   ├─ ShaderScheduler.init()      ← 着色器调度
  │   ├─ RenderPipe.init()
  │   └─ GameSystemManager.init()
+ ├─ tickClock = new FixedTickClock(Fight.TARGET_TPS.getValue())  ← 当前 TARGET_TPS 默认 60
  ├─ 注册 GUI 渲染处理器（优先级 10000，最先注册、最后绘制）
  ├─ new StartMenuScreen / WorldsMenuScreen / MainGameScreen
  ├─ GameSystemManager.addSystem(InputHandleSystem / GUISystem / SpatialAudioSystem)
@@ -26,19 +26,23 @@ FightCore.create()
  └─ setScreen(startMenuScreen)
 ```
 
-**启动顺序的硬约束**：`Blocks.init()` 必须在 `AttachmentPlacements.init()` 之前（规则引用方块）；`Items.init()` 在 `Blocks` 之后（物品引用方块）；`MainGameScreen.show()` 里 17 个 `init()` 的顺序就是依赖顺序。
+**启动顺序的硬约束**：`Blocks.init()` 必须在 `AttachmentPlacements.init()` 之前（规则引用方块）；`Items.init()` 在 `Blocks` 之后（物品引用方块），`Commands.init()` 在 `Items.init()` 之后（命令引用物品）；`MainGameScreen.show()` 里 19 项 `init()`（含 `Commands.init()`/`FishingLootTables.init()`）的顺序就是依赖顺序。
 
 ## 2. 应用循环（`GameCore`）
 
 ```
-render()
- ├─ exchangeScreen()                  ← 切换 screen 在帧边界
- ├─ deltaTime = Gdx.graphics.getDeltaTime()   ← 未做上限钳制
+render()                                  [FightCore.render 覆盖 GameCore.render；updateScreen 继承 GameCore]
+ ├─ exchangeScreen()                       ← 切换 screen 在帧边界
+ ├─ 屏幕变化时 tickClock.reset() + InputBinding.reset()
+ ├─ deltaTime = Gdx.graphics.getDeltaTime()
  ├─ Perf.begin()
- ├─ GameSystemManager.update(delta)   ← 全局系统（输入/UI/音频）
- ├─ updateScreen(delta)               ← 当前 screen.render
+ ├─ InputBinding.sample()                  ← 每帧采样一次（独占输入时全部归零并抑制到物理松开）
+ ├─ tickClock.advance(deltaTime)           ← 固定步长 tick；每步 beginTick → tickScreen → endTick
+ ├─ GameSystemManager.update(delta)        ← 全局系统（输入/UI/音频）
+ ├─ updateScreen(delta)                    ← 当前 screen.render（世界 update）
  └─ RenderPipe.handleGameRender()
      └─ RenderProcessorManager.handleRender  ← 按优先级 100/200/300/400/10000
+     （之后 FightCore 再处理 P 键帧阶段调试打印）
 ```
 
 ## 3. 资源
@@ -116,5 +120,5 @@ mod/api       ──→ 两者都可用（由 EngineFactory 收口）
 
 - 新增资源：在 `Fight` 加路径常量 → `AssetsLoader` 加载 → 用时取 `FightAssetManager`。
 - 新增注册器：实现 `Registrant` → 在 `RegistrantGroup.init()` 里按依赖顺序插入。
-- 新增屏幕：继承 `GameScreen`（或 `UIScreen`），在 `FightCore.create()` 里建、用 `setScreen` 切。
+- 新增屏幕：继承 `GameScreen`（或 `UIScreen`），在 `FightCore.create()` 里建、用 `setScreen` 切。`FightCore.create()` 目前还会创建 `FixedTickClock`（以 `Fight.TARGET_TPS` 初始化）并注册 GUI 渲染处理器；`MainGameScreen.show()` 的世界注册表初始化包含 `Commands.init()`（见 §04/§16）。
 - 碰框架层前：先确认没有 import `ttk.muxiuesd`（`F-L1` 的红线）。

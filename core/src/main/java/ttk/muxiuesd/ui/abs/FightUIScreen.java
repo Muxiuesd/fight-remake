@@ -16,6 +16,8 @@ public abstract class FightUIScreen extends UIScreen {
         //调整大小
         OrthographicCamera camera = GUICamera.INSTANCE.getCamera();
         resize(camera.viewportWidth, camera.viewportHeight);
+        //显示时立即结算待挂载组件，保证首次 tick 的 UI 命中查询与 GUI update 看到同一组件树
+        handleDelayEvents();
 
         InputHandleSystem.getInstance().addProcessor(this);
     }

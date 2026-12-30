@@ -1,6 +1,6 @@
 ---
 name: fight-remake-dev
-description: fight_remake（Java17+libGDX 1.14.2 的 2D 游戏）项目的开发经验与规范。当涉及该项目的编译构建、地图/群系生成（height/BiomeSampler/BiomeBand/噪声）、区块系统（ChunkSystem）、存档（WorldInfo/CodecChunk）、出生点/玩家位置、实体与生物的新增/注册、渲染器分层与 Context 池化、贴图路径与资源加载、UI/坐标/物品/事件/渲染约定、headless 数值验证、问题清单维护时使用。
+description: fight_remake（Java17+libGDX 1.14.2 的 2D 游戏）项目的开发经验与规范。当涉及该项目的编译构建、地图/群系生成（height/BiomeSampler/BiomeBand/噪声）、区块系统（ChunkSystem）、存档（WorldInfo/CodecChunk）、出生点/玩家位置、实体与生物的新增/注册、渲染器分层与 Context 池化、贴图路径与资源加载、UI/坐标/物品/事件/渲染约定、聊天与命令系统（ChatSystem/CommandDispatcher/Registries.COMMAND/输入独占）、headless 数值验证、问题清单维护时使用。
 ---
 
 # fight_remake 开发经验
@@ -37,11 +37,14 @@ description: fight_remake（Java17+libGDX 1.14.2 的 2D 游戏）项目的开发
   - 实体以 `EntityProvider` 为注册与 identifier 单一数据源。
   - 注册阶段务必把 id 写回实例（如 `Biomes.register` 必须 `biome.setId(identifier)`，否则 `getId()` 为 null 致 NPE——本项目踩过）。
 - **系统分类**：`GameSystem`（整个程序生命周期，单例）/ `WorldSystem`（仅游戏游玩阶段，每世界一个）。
-- **系统初始化顺序（关键，易踩坑）**：`World.addSystem` → `SystemManager.addSystem` 往 `LinkedHashMap` 里存（`SystemManager.java:18` 注释明写"使用LinkedHashMap确保初始化的顺序为添加系统时的顺序"），`initAllSystems()`（`SystemManager.java:75-79`）遍历 `this.systems.values()` 逐个 `initialize()`，`MainGameScreen.java:69` 每次进世界调用。**注册顺序就是初始化顺序，改顺序 = 改初始化时序**。
-  - 所有系统都只在这两处注册：`world/MainWorld.java:21-40`（世界系统）与 `FightCore.java:67-72`（全局系统 `InputHandleSystem`/`GUISystem`/`SpatialAudioSystem`）。
-  - 当前世界系统的真实插入顺序：`TimeSystem` → `EventSystem` → `PlayerSystem` → `ChunkSystem` → `PathfindingSystem` → `EntitySystem` → `UndergroundEntityRenderSystem` → `GroundEntityRenderSystem` → `ParticleSystem` → `CameraFollowSystem` → `GroundEntityCollisionSystem` → `BulletCollisionSystem` → `WorldInputHandleSystem` → `SoundSystem` → `MonsterGenerationSystem` → `UndergroundCreatureGenSystem` → `LightSystem` → `TestSystem`。
-  - 三条会被咬的时序：①`EventSystem` 最早 → 世界事件（进世界/玩家生成/实体死亡等）的订阅必须先挂上，后注册的系统才收得到；②`PlayerSystem` 在 `ChunkSystem` 前 → 玩家数据/位置先就绪，区块再按玩家位置加载；③`EntitySystem` 在 `ChunkSystem` 之后 → 实体依赖区块已加载。
-  - **新增世界系统的插入位置**：渲染类系统排在两个实体渲染系统旁边；只在游玩期跑、且要用到实体/区块的系统，必须排在它依赖的系统**后面**（拿不准就按"被依赖者在前"排，不要插到 `ChunkSystem`/`EntitySystem` 之前）。
+- **系统初始化顺序（关键，易踩坑）**：`World.addSystem` → `SystemManager.addSystem` 往 `LinkedHashMap` 里存（`SystemManager.java:18` 注释明写"使用LinkedHashMap确保初始化的顺序为添加系统时的顺序"），`initAllSystems()`（`SystemManager.java:75-79`）遍历 `this.systems.values()` 逐个 `initialize()`，`MainGameScreen.java` 每次进世界调用。**注册顺序就是初始化顺序，改顺序 = 改初始化时序**。
+  - 所有系统都只在这两处注册：`world/MainWorld.java`（世界系统，共 20 个）与 `FightCore.java`（全局系统 `InputHandleSystem`/`GUISystem`/`SpatialAudioSystem`）。
+  - 当前世界系统的真实插入顺序：`TimeSystem` → `EventSystem` → `PlayerSystem` → `ChunkSystem` → `ChunkRenderSystem` → `PathfindingSystem` → `EntitySystem` → `UndergroundEntityRenderSystem` → `GroundEntityRenderSystem` → `ParticleSystem` → `CameraFollowSystem` → `GroundEntityCollisionSystem` → `BulletCollisionSystem` → `WorldInputHandleSystem` → `SoundSystem` → `MonsterGenerationSystem` → `UndergroundCreatureGenSystem` → `LightSystem` → `TestSystem` → `ChatSystem`。
+  - 三条会被咬的时序：①`EventSystem` 最早 → 世界事件（进世界/玩家生成/实体死亡等）的订阅必须先挂上，后注册的系统才收得到；②`PlayerSystem` 在 `ChunkSystem` 前 → 玩家数据/位置先就绪，区块再按玩家位置加载；③`EntitySystem` 在 `ChunkSystem` 之后 → 实体依赖区块已加载；④`ChatSystem` 最后 → `update` 里切屏（打开/提交/取消聊天）后，本帧不会再有更晚的世界系统继续处理旧屏/新屏输入。
+  - **新增世界系统的插入位置**：渲染类系统排在两个实体渲染系统旁边；只在游玩期跑、且要用到实体/区块的系统，必须排在它依赖的系统**后面**（拿不准就按"被依赖者在前"排，不要插到 `ChunkSystem`/`EntitySystem` 之前）；需要延迟切屏的聊天/命令相关系统参考 `ChatSystem` 放在最后。
+  - **目标 TPS**：`Fight.TARGET_TPS` 是游戏配置（当前默认 **60**），`FightCore.create()` 用它构造 `FixedTickClock`；`FixedTickClock` 自身默认构造值是 20（独立使用/测试时才会用到）。运行中改 TPS 用 `FightCore#setTicksPerSecond(int)`。
+  - **输入独占**：模态界面（`ChatUIScreen`）在 `UIScreen` 构造时 `setInputCaptured(true)` → `GUISystem.setCurScreen` 调用 `InputBinding.setCaptured`；独占期间所有游戏绑定采样为未按下、鼠标世界坐标归零，退出后按住的键鼠抑制到物理松开，`WorldInputHandleSystem.tick` 首行直接丢弃输入。新增模态界面统一走这套，不要各自拦 `Gdx.input`。
+  - **组件归属同步**：`UIScreen.syncComponentAttachment(component, required)` + `handleDelayEvents()` 幂等同步组件是否属于当前屏幕（`ChatSystem` 的 HUD 消息栏、`ChatUIScreen` 的输入框/历史/滚动条/提示层都这样管理），不要用 `visible=false` 假隐藏仍留在组件集合里。
 - **信息/设置**：`Fight` 里 `Info` 常量（`WORLD_SEED`/`SPAWN_X` 等），简单配置用 `Fight.XXX.getValue()`。
 - **UI 文案**：`Text.ofText(Fight.ID("xxx"))` + `assets/lang/zh_cn.json` 的 `text.fight:xxx` 键；`Text` 支持 `{0}` 占位符 + `set(index,value)`。
 
@@ -83,7 +86,7 @@ description: fight_remake（Java17+libGDX 1.14.2 的 2D 游戏）项目的开发
 ## 五、区块系统经验（`ChunkSystem`，易踩坑）
 
 - `getChunk` **只查 `activeChunks`**（不查 `_loadChunks`）；`addChunk` **无去重**（直接 `_loadChunks.add`）。
-- `initChunk` 只生成不 add；`loadChunkBlocking` 会 `addChunk`。
+- `initChunk` 只生成不 add；`loadChunkBlocking(ChunkPosition)` 是同步入口（`/tp`、复活传送用）：返回已活动区块；`_loadChunks` 排队则立即并入 active；在途 `chunkLoadingTasks` 等待 Future 后 `addChunk + loadEntities + 激活`；正在卸载写盘返回 null；否则 `initChunk + addChunk + loadEntities + 激活`（当前已修复旧 `N8` 的同坐标双实例问题）。
 - **重复添加陷阱**：同一区块被"两处加载"会产生两个实例。原则：**玩家初始区块统一由预加载 `update(-1.2f)` 加载一次**，其他流程（进世界设位置）不要重复加载。
 - 加载/卸载走线程池（`ChunkLoadTask`/`ChunkUnloadTask`）；卸载有"任务已提交则跳过"防并发写同一文件。
 - 玩家位置语义：
@@ -93,7 +96,7 @@ description: fight_remake（Java17+libGDX 1.14.2 的 2D 游戏）项目的开发
 
 ## 六、存档系统经验
 
-- **`WorldInfoTypes.INT/LONG/FLOAT/STRING` 是静态全局单例**，且被注册表注册；每个 `World` 的 `WorldInfo.information` 只**引用**它们。`World.readWorldInfo()` 解码只 `put` 不 `clear` → 切档时若新档缺键，旧档残留会串档。**修复：读档前 `clear()` 这四个 map。**
+- **`WorldInfoTypes.INT/LONG/FLOAT/STRING` 是静态全局单例**，且被注册表注册；每个 `World` 的 `WorldInfo.information` 只**引用**它们。`World.readWorldInfo()` 读档前会遍历 `Registries.WORLD_INFO_HASH_MAP` 统一 `clear()` 所有已注册 map（当前即这四个），防止切档残留串档；新增 info 类型必须通过 `WorldInfoTypes.register` 注册才会进入清空范围。
 - `WorldInfoTypes` 里的 key（`Fight.SPAWN_X/Y/WORLD_SEED/game_time` 等）随 `worldInfo.json` 读写。
 - `Biome` 是注册表单例，序列化只存 id，反序列化用 `Biome.byId(id)` 反查。
 - 区块存档 `CodecChunk` 存 blocks/walls/botany/heights/canSpawn/biome；高度范围校验用 `Chunk.LowestHeight/HighestHeight`。
@@ -120,7 +123,7 @@ description: fight_remake（Java17+libGDX 1.14.2 的 2D 游戏）项目的开发
 ## 八、UI / 物品 / 事件 / 渲染约定
 
 - **UIButton 左键采用方案 B（按下→松开触发）**：按下帧只记 `pendingClick`+坐标，每帧检测"松开且仍在按钮上"才触发；按住移出/不可见/禁用则取消。其他组件（快捷栏 SlotUI 等）保持方案 A（按下即发）。组件移除时取消 `pendingClick` 防残留。
-- **玩家输入门控**：鼠标悬停 HUD UI 时不处理鼠标操作与世界交互（`!mouseOverUI()` 门控）；但键盘操作（移动/丢弃/数字键）只受 `curScreen==HUD` 门控。
+- **玩家输入门控**：鼠标悬停 HUD UI 时不处理鼠标操作与世界交互（`!mouseOverUI()` 门控）；但键盘操作（移动/丢弃/数字键）只受 `curScreen==HUD` 门控。`mouseOverUI()` 在 tick 中实时调用 `UIScreen.isPointerOverUI` 纯查询（当前屏幕顶层组件矩形 + 本帧鼠标 GUI 坐标 + 帧首采样左键状态），不读上一帧 `UIScreen.mouseOver` 缓存；UI 组件 update/点击仍只在 GUI update 每帧执行一次，不要搬进 tick。
 - **游戏模式（生存/创造）**：`Player.gameMode` 由 `GameMode` 枚举保存（`Player.CODEC` 的 `optionalField("gameMode")`，旧存档缺字段按生存）。HUD 下 G 键（`PlayerSwitchGameMode`）切换模式，重生继承旧模式。创造模式：`LivingEntity.applyDamage` 入口由 `canBeDamaged()` 免伤；敌人 `updateTarget`/`isInvalidTarget` 把创造玩家当无效目标；`BulletCollisionSystem` 敌方子弹目标排除创造玩家并跳过 `!canBeDamaged()`，子弹穿过不销毁；HUD 血条隐藏；背包界面的 F 仅在创造模式切换创造背包。新增外部伤害或索敌入口时必须复用这组门控。
 - **物品**：
   - **鼠标与物品的分工（2026-09-27 定案，改物品交互前先看这条）**：
@@ -138,6 +141,15 @@ description: fight_remake（Java17+libGDX 1.14.2 的 2D 游戏）项目的开发
   - 战利品：`LootGroup`(互斥组)/`LootEntry`(权重+数量区间)/`LootGenerator`(抽取)；去重用 `Iterator.remove()`（for-each 内 remove 会 CME）。
 - **事件**：`EventBus` 全局静态；世界事件由 `EventSystem` 初始化时订阅，`dispose()` 统一退订（防重进世界累积重复订阅/事件双触发）。`Event` 无 equals/hashCode，按引用匹配。
 - **渲染管线**：世界渲染处理器随 `MainGameScreen.dispose()→unregisterWorldRenderProcessors()` 注销；**`GUIRenderProcessor` 全局常驻，退出世界必须 `setMainGameScreen(null)`**（否则主菜单对已 dispose 世界做光照后处理）。
+- **聊天/命令（2026-12-29 新增，详见 `docs/模块逻辑/16-聊天与命令.md`）**：
+  - `ChatSystem` 是每世界一份的 `WorldSystem + Tickable`，注册在 `MainWorld` 最后；消息只由 `ChatSystem` 持有（最多 128 条、HUD 显示 5 秒），HUD 覆盖层与聊天屏使用各自的 `ChatHudOverlay` 实例展示同一份记录。
+  - `HUD` 按 Enter（`KeyBindings.ChatOpen`）或直接输入 `/` 打开聊天；`ChatSystem.tick` 只记 `openRequested`，`ChatSystem.update` 统一 `GUISystem.setCurScreen(chatScreen)`/切回 HUD，并在切屏后立即同步 HUD 消息栏归属。
+  - **命令注册**：`Registries.COMMAND`（`RegistryKeys.COMMAND`）存 `Identifier`（`fight:xxx`）→ `Command`；内置命令在 `registry/Commands.java` 的 `static` 字段注册，`MainGameScreen.show()` 在 `Items.init()` 之后调用 `Commands.init()`。`Command` 只实现 `getDescription()`/`getParameters()`/`execute()`；`CommandParameter` 统一声明必填/可选/字面量参数与 `SuggestionProvider` 候选，`RegisteredCommand` 自动生成省略 `fight:` 的输入名与 usage；`CommandDispatcher.INSTANCE` 实时读注册表，不维护第二份命令表。
+  - **补全**：`CommandAssistant` 是纯状态机（按文本+光标解析根命令/参数上下文、生成 `CommandSuggestion` 候选、↑↓ 只移高亮），`ChatUIScreen` 在 Tab 时调用 `confirmCompletion()` 才把候选写回输入框并补空格；Enter 提交/Esc 取消仍由 `ChatUIScreen` 记录请求、`ChatSystem.update` 切屏后执行。`ChatCommandHintsOverlay` 只读展示用法/参数说明/候选，与聊天窗口共用 `ChatDisplayLayout` 的 16 行预算。
+  - **输入独占**：聊天屏构造 `setInputCaptured(true)`；`GUISystem.setCurScreen` 同步 `InputBinding.setCaptured`。独占期间所有游戏按键采样为未按下、鼠标世界坐标归零，`WorldInputHandleSystem.tick` 首行 `isCaptured()` 直接清空积压输入并 return；退出后物理按住的键鼠抑制到松开（`suppressedKeys/suppressedButtons`）。
+  - **聊天组件挂载**：`ChatUIScreen.syncChatInterface()` 用 `UIScreen.syncComponentAttachment` 幂等增删输入框/历史/滚动条/命令提示层并立即 `handleDelayEvents()`；命令上下文只挂提示层，普通上下文只挂历史/滚动条，不靠 `visible=false` 假隐藏。
+  - **显示安全**：`ChatMessageWidget` 直接 `BitmapFont.draw` 而不经 `TextUtil.draw`，玩家输入里的 `&&x` 不会被当成颜色标记；修改聊天消息列表要走 `ChatSystem.addMessage`（递增 `revision`），否则 `ChatHudOverlay` 布局缓存不会刷新。
+  - **内置命令**：`/help [命令]`、`/gamemode <survival|creative>`、`/time set <day|night>`、`/tp <x> <y>`（先 `ChunkSystem.loadChunkBlocking` 再确认 `getChunk` 可用才移动玩家，并 `setVelocity(0,0)+syncPrevPosition`）、`/give <命名空间:路径> [1~9999]`（完整物品 id，放不下的余量用 `Player.dropItem` 掉落）。
 
 ## 九、开发工作流规范（用户强调，务必遵守）
 
@@ -191,11 +203,18 @@ description: fight_remake（Java17+libGDX 1.14.2 的 2D 游戏）项目的开发
 | 逻辑帧一帧内某段代码连跑 2–5 次（粒子/音效/事件多次）或"在 update 里做玩法决策" | **tick 是唯一模拟逻辑时间轴**（固定步长 `1/TPS`），一帧可能连跑 0～多步（`MAX_STEPS_PER_FRAME`），多步时每一步都是完整一步：模拟副作用（生成实体/粒子、开火、播音效、事件）在 `tick` 里按逻辑步触发就是正确语义，不要再挪回 `update()`。`WorldTickEvent` 由 `TimeSystem.tick` 每逻辑步派发一次（不再每帧一次，mod 的 `callWorldTickEvent` 随之每 tick 一次）。`update(delta)` 只做每帧一次的表现与 IO（渲染/插值准备、粒子、相机/UI、音频监听、区块装卸与存档 IO、调试键、帧阶段菜单/UI 输入），不得再推进任何模拟状态或用帧 delta 位移/碰撞。详见 `docs/开发规范约定.md` 一.7 |
 | 调高/调低 TPS 后熔炉、作物等计时跟着变快/变慢，或改完 TPS 手感/节奏变化 | 按时间推进的量必须写**现实秒**：进度/冷却/燃烧/使用计时写 `变化量 × delta`，概率按秒折算 `1 - (1 - 每秒概率)^delta`，不要每 tick `+1` 计数或每 tick 掷骰（只有语义本身是"每逻辑步一次"的 AI 决策、每步事件才按 tick 写）。熔炉 `curCookTime`/`curEnergy` 为秒（一炉 3s），燃料 `Fuels.register(item, 秒)`；存读档键为 `"cookTime"`/`"energy"`（`CatFloat`）。作物用 `Botany.tryGrowByTime(delta, 每秒概率)`（土豆/小麦 0.02）。详见 `docs/开发规范约定.md` 一.7 |
 | 输入在 tick 里读到旧边沿/漏按/同一按下多次触发/右键交互顺序出问题 | 输入每帧由 `FightCore.render()` 开头的 `InputBinding.sample()` 采样一次（按住、本帧边沿、待消费边沿、鼠标世界坐标）；每步 tick 前 `beginTick()` 把自上一 tick 以来的边沿锁进本 tick，`endTick()` 在 finally 里复位。`KeyBinding.wasPressed()` 两个阶段都返回最新采样；`wasJustPressed()` 在 tick 内返回**本 tick 边沿**、在帧阶段（菜单/UI/相机）返回**本帧边沿**，**读取不消费**——同一 tick 内多个系统（如 `PlayerUseItem` 与 `PlayerShoot`）共享同一条边沿。0 tick 的帧里边沿会保留到下一个 tick，多 tick 的帧只有第一个 tick 看到该边沿。玩法判定一律走 `KeyBindings.X.wasPressed()/wasJustPressed()`，不要再直接调 `Gdx.input`（`Util.getMouseWorldPosition()` 返回每帧采样的鼠标世界坐标快照，`getMouseUIPosition()` 仍是 GUI 坐标） |
+| 鼠标移入 UI 同一帧点击仍挖方块/用物品，或移出后第一下点击被吞、切屏后 UI 命中残留 | tick 在 GUI update 之前执行，**不要读 `UIScreen.mouseOver` 上一帧缓存做世界门控**。统一用 `GUISystem.mouseOverUI()` → `UIScreen.isPointerOverUI(mouseX, mouseY, leftPressed)` 做只读纯几何查询（当前屏幕顶层 `enabled && visible && interactGridSize != null` 组件矩形；拖拽捕获且左键按住视为在 UI 上），不触发 UI 回调、不改组件状态、不把 `UIScreen.update` 搬进 tick。`UIScreen.update` 末尾复用同一方法刷新屏幕字段，`UIScreen.hide` 清屏幕 `mouseOver`；`FightUIScreen.show` 先 `handleDelayEvents()` 结算延迟挂载，避免首个 tick 看到旧组件树。调整命中规则时只改 `isPointerOverUI` 一处 |
 | 实体移动/传送/新生成后绘制“拉丝”或位置闪一下 | 渲染读 `entity.getRenderX()/getRenderY()`（上一 tick 与当前 tick 位置按 `FightCore.getAlpha()` 插值）。游戏逻辑里的位移（`setPosition`/`positionChange`）不会自动同步上一 tick 位置：新生成 `_add`、读档、失活后重新激活、传送/切世界（含 `PlayerSystem.placePlayerAtInitialPosition` 的首次进入与读档、`teleportToSpawnPoint` 重生）、`Model` 直接改坐标后都要调 `syncPrevPosition()`；否则会从旧位置拉丝，初进世界时相机还会被 `getRenderX()` 拖向原点再飞回玩家。UI/调试若要真实模拟位置，读 `getX()/getY()` 而不是 `getRenderX()/getRenderY()`。相机、实体/物品/鱼线/鱼钩渲染、手持物品方向与鼠标显示都已改用渲染坐标/采样坐标。实体命中箱的调试绘制（`EntitySystem.renderShape`）也把矩形/方向线按 `getRenderX()-getX()`、`getRenderY()-getY()` 平移后再画，碰撞箱数据与碰撞检测本身仍是逻辑坐标 |
 | 失活实体仍在位移/被挤/参与碰撞，或失活后仍然被画出来 | 活跃判定只在 `EntitySystem.tick` 开头由既有的 `calculateNeedActiveEntity()`/`calculateInactionEntity()` 按到玩家距离（≤ `ENTITY_UPDATE_RANGE=32`）重排 `updatableEntity`/`incationEntity` 分组并同步渲染层级，每 tick 做一次；活跃/失活只由这两个既有列表表示，不设 `Entity.active` 字段，也不新增 `EntitySystem` 字段或方法。只有活跃实体才会被 update 遍历（其中仅表现）并参与 tick、位移与墙体碰撞/子弹碰撞/推挤、进入渲染层级与调试碰撞箱。失活 = 速度/坐标/加速度/计时器等全部状态冻结，重新活跃后从冻结状态继续；**子弹同样按距离失活冻结，没有例外**。新增任何写实体状态的入口（伤害/击退/推挤/渲染遍历）都必须先用 `es.getIncationEntity().contains(entity, true)` 判断失活；`PlayerSystem.tick` 写玩家状态前同样先判。区块卸载只从 `incationEntity` 收集实体，读档实体也先进入 `incationEntity`；排查"不活跃实体还在动/还在打人/还在显示"先查这里 |
 | 新建或读档的实体第一瞬间不更新、不渲染 | 设计如此：`_add` 会把实体放入静默组 `incationEntity`，不直接进渲染层；要到下一个逻辑帧 `tick` 开头判定为活跃后，才加入 `updatableEntity` 与对应渲染层（最多延迟一个 tick）。不要为了“立刻生效”把活跃判定补回 `EntitySystem.update`，那会破坏“每个逻辑帧 tick 只判定一次”的快照语义，也不要新增活跃字段绕过这两个列表 |
 | 创造模式玩家仍被敌人追/被敌方子弹打/掉血，或生存模式按 F 进了创造背包 | 模式门控是分层的，五处必须一起工作：① 伤害入口 `LivingEntity.applyDamage` 先判 `canBeDamaged()`（`Player` 覆写为 `!isCreative()`，直接 return，连受击/击退都不触发）；② 敌人 `Enemy.updateTarget` 对创造玩家清空 `curTarget` 并 return，`Enemy.isInvalidTarget` 把创造玩家判为无效目标并用于状态机/`checkAttackAvailable`/`meleeAttack`；③ `BulletCollisionSystem` 敌方子弹目标列表排除创造玩家，`findHitTarget` 跳过 `!canBeDamaged()`，列表为空直接 return，所以子弹穿过不销毁；④ 血条在 `PlayerHotbarUIPanel.draw` 按模式 `setVisible`（隐藏靠 `UIPanel` 的 `isVisible` 过滤）；⑤ 背包 F 仅在 `PlayerUIScreen.update` 的 `creative` 分支切换创造面板。另：`FlowFieldDisplay` 也用 F，必须限定 HUD；游戏模式存于 `Player.CODEC` 的 `optionalField("gameMode")`（旧存档→生存）；G 键 `PlayerSwitchGameMode` 仅 HUD 响应 |
 | 生物走路没声音/只响开头一声/贴墙不动也响/每逻辑帧重叠成一团/只改了 `SoundSystem` 没反应 | 走路音**已不在 `SoundSystem`**：由 `LivingEntity.updateWalkSound(delta)` 触发，**调用点在 `GroundEntityCollisionSystem.tick` 完成位移碰撞后的第二遍遍历**（`EntitySystem.settleEntitySpeed` 不再调用；失活时 `EntitySystem.deactivateEntity` 调 `stopWalkSound()`）。依赖 `EntitySystem` 先 tick（开头 `syncPrevPosition`）再由碰撞系统位移，`MainWorld` 注册顺序不可颠倒。判定移动只用实际位移：`movedDistance = sqrt((x-prevX)^2+(y-prevY)^2)`，`delta` 为固定逻辑帧时长，死亡/击退或 `movedDistance <= MIN_WALK_SPEED(0.03f) * delta` 就 `stopWalkSound()` 置 `1f`（贴墙净位移≈0 静音；不要用加速度判定）。节奏用累计进度：`walkSoundProgress` 初值/停止/失活为 `1f`，每帧 `+= movedDistance / WALK_STEP_DISTANCE(2f)` 并钳在 `1f`，满 `1f` 播放 `this.playSound(group.random())` 后归零；靠唯一 float 字段 `walkSoundProgress`，不进存档、不保留上一首下标。**不要**写成“播放时设 `cooldown = 2f / getCurSpeed()`、每帧 `-= delta`”：起步首帧速度只有 `加速度×tickSpan`，间隔会被错误拉长到 2~12 秒，短距离只响一声（2026-12-23 修复）。边界：实体会被 `fixCollisions` 零速度重叠修正推出，这种非行走位移可能误播一次脚步（低概率已接受）。材质取 `ChunkSystem.getBlock(getCenterPos())` 所在方块，空气/水返回 `null` 不播（进度保持在 `1f` 等落地再响）；`group = block.getProperty().getSounds().getWalkGroup()`；播放 `this.playSound(group.random())`（`Entity.playSound → SoundSystem.playSpatialSound(AudioHolder, Entity)`）。`SoundSystem` 的 `playWalkSound/updatePlayerWalkSoundEffect/walkAudioCache/WALK_SWITCH_SPAN/muteWalkSound` 已删除，不要再加回；`Sounds` 注册无需为走路音改动 |
+| 改 `FixedTickClock.DEFAULT_TICKS_PER_SECOND` 或以为默认是 20 TPS | 游戏实际用 `Fight.TARGET_TPS`（当前默认 **60**）创建 `FixedTickClock`；`FixedTickClock.DEFAULT_TICKS_PER_SECOND=20` 只是无参构造回退值。改默认改 `Fight.TARGET_TPS`，运行中改 `FightCore#setTicksPerSecond` |
+| 打开聊天后角色还能移动/按键穿透到世界/退出聊天后仍按住的键触发移动 | 模态输入统一走 `UIScreen.setInputCaptured(true)` → `GUISystem.setCurScreen` → `InputBinding.setCaptured`；独占期间 `InputBinding.sample()` 全部游戏绑定归零并记录物理按住的键，`WorldInputHandleSystem.tick` 首行 `isCaptured()` 清空队列并 return，退出时 `suppressedKeys/suppressedButtons` 抑制到物理松开。不要绕过 `GUISystem.setCurScreen` 或自行在业务里判屏 |
+| 聊天消息/命令提示层“隐藏”后仍被遍历/响应，或重新显示布局错位 | 用 `UIScreen.syncComponentAttachment(component, required)` + `handleDelayEvents()` 真正增删组件（`ChatUIScreen.syncChatInterface` 统一管理输入框/历史/滚动条/提示层），不要只设 `visible=false`；重新挂载前按当前 GUI 视口刷新尺寸 |
+| 新增命令不出现在 `/help`/Tab 补全/提示里，或 usage 与参数不一致 | 命令必须注册进 `Registries.COMMAND`（在 `registry/Commands.java` 注册并在 `MainGameScreen.show()` 的 `Items.init()` 后调用 `Commands.init()`）；参数元数据必须写在 `Command.getParameters()`（`CommandParameter` 提供必填/可选/字面量、说明与 `SuggestionProvider`），usage/根候选/提示层都从这一份元数据实时生成；`Command` 不要自己保存名字/usage |
+| 聊天消息里的 `&&x` 被解析成颜色/样式，或新消息不刷新显示 | `ChatMessageWidget` 直接 `BitmapFont.draw`，不走 `TextUtil.draw`；修改消息列表必须走 `ChatSystem.addMessage`（追加会递增 `revision` 并重算布局缓存），不要直接改 `ChatSystem.getMessages()` 返回的内部数组 |
+| `/tp` 传送后目标区块未加载/玩家位置与渲染位置错位 | `/tp` 先 `ChunkSystem.loadChunkBlocking(targetChunk)`（已处理活动/排队/在途/卸载中），再用 `getChunk` 确认可用才 `setPosition`，并必须 `setVelocity(0,0)` + `syncPrevPosition()`；`loadChunkBlocking` 会同步等待在途 Future，属于低频传送入口，不要放进每帧热路径 |
 
 ## 十一、新增一个生物 / 实体
 
@@ -249,3 +268,13 @@ description: fight_remake（Java17+libGDX 1.14.2 的 2D 游戏）项目的开发
 5. **玩家放置**：用 `CropItem`（`world/item/consumption/CropItem.java`）—— **种植是"物品对着方块交互"，所以它覆写的是 `useOn()`（右键）而不是 `use()`（左键）**：`useOn` 只做"`placeAttachment` 成功吗"，**不再硬编码任何方块**（能不能种由步骤 3 的规则表决定），失败不消耗物品、不播音效。**左键拿在手里点不会有任何反应、也不会消耗**（继承 `Item.use` 的 `false`）。左键破坏**天然优先于同格的方块**（`WorldInputHandleSystem` 的空手左键分支先查附着物）；同格方块被挖/被替换时，`ChunkSystem.removeBlock`/`replaceBlock` 会调 `destroyAttachment(round.x, round.y)`（**同一格坐标、不加 y 偏移**）把失去支撑的附着物一并破坏。**不用改 `MainGameScreen`。**
 6. **存档**：走 `Attachment.CODEC`（每格状态由 `Botany.readCatData/writeCatData` 存进 `Cats`，键 `"growLevel"`）；JSON 键名是历史遗留的 `"botany"`，**别改**，改了旧存档读不出来。加新的每格状态就在 `readCatData`/`writeCatData` 里加一对键。
 7. **区块挂载要重新登记（写新附着物时不用管，但改动 `ChunkSystem` 时务必记得）**：每格独享的附着物**只把数据存进区块**，它的"运行时登记"（`blockInstances` 那一条 + `TimeSystem` 的 tick）不会随存档回来。`ChunkSystem.addChunk` 遍历 `blocks` 列时**必须顺带遍历 `attachments` 列**并 `addBlockInstance()`，`removeChunk` 对称地只摘除、**不掉包**。漏掉加载侧的后果有两个而且都很隐蔽：读档出来的植物**不再生长**，以及**挖掉它下面的方块会崩**（`destroyAttachment → removeBlockInstance` 用 `id@instance.hashCode` 当键，查不到就报"实例从未添加过"，异常抛在世界更新链上会打断整帧）。
+
+## 十四、新增聊天命令 / 接入聊天界面
+
+1. **注册命令**：在 `ttk.muxiuesd.command` 新建 `Command` 实现，在 `registry/Commands.java` 加 `public static final Command XXX = register("xxx", new XxxCommand());`（id 变为 `fight:xxx`；`MainGameScreen.show()` 的 `Commands.init()` 会触发类初始化/注册，位于 `Items.init()` 之后）。
+2. **声明参数元数据**：实现 `getParameters()` 返回按输入顺序排列的 `CommandParameter` 列表（`required`/`optional`/`literal`，每个参数带说明与 `SuggestionProvider`）；`/help` 用法、根候选、Tab 补全与 `ChatCommandHintsOverlay` 都读取这一份，不要手写 usage。
+3. **执行**：实现 `execute(CommandContext, CommandArguments, CommandFeedback)`；用 `CommandArguments.requireCount/requireCoordinate/requirePositiveInt` 校验并抛出 `CommandArgumentException`（显示时自动附带 usage）；通过 `feedback.info/error` 输出，**不要**在命令里直接切屏、改消息栏或持有 `World` 之外的静态状态。`CommandContext` 提供 `getWorld/getPlayer/getPlayerSystem/getTimeSystem/getChunkSystem`。
+4. **补全候选**：`SuggestionProvider` 只读游戏状态，返回 `List<CommandSuggestion>`（`value` 是 Tab 写入的完整值，可带说明）；`CommandParameter`/`CommandAssistant` 会按当前前缀过滤与去重；无候选来源用 `SuggestionProvider.NONE`。
+5. **聊天界面**：`ChatUIScreen` 继承 `FightUIScreen`，构造时 `setInputCaptured(true)`；所有子组件由 `syncChatInterface()` 经 `UIScreen.syncComponentAttachment` 管理；消息通过 `ChatSystem.addMessage` 追加；输入框用 `FightUITextField`（最大长度 256）；Enter/Esc 只记录请求，由 `ChatSystem.update` 统一切屏；补全在 `ChatUIScreen.keyDown` 的 Tab 分支调 `commandAssistant.confirm()`，↑↓ 只移动高亮。
+6. **输入独占**：不要直接拦 `Gdx.input`；界面级需求用 `UIScreen.setInputCaptured(true)`，世界交互/玩法系统依赖 `InputBinding.isCaptured()` 或既有的屏幕/`mouseOverUI` 门控。`WorldInputHandleSystem.tick` 在独占期间会清空积压事件并直接 return。
+7. **新增聊天相关 UI/逻辑的联动文档**：改聊天/命令交接点时同时更新 `docs/模块逻辑/16-聊天与命令.md` 与 `docs/架构说明.md` §10.7。

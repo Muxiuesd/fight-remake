@@ -2,12 +2,15 @@ package ttk.muxiuesd.system.game;
 
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.Vector2;
 import game.muxiuesd.bedrockcore.app.interfaces.ui.GUIResize;
 import game.muxiuesd.bedrockcore.app.ui.abs.UIScreen;
 import ttk.muxiuesd.interfaces.render.IGUIRender;
 import ttk.muxiuesd.interfaces.render.IMenuGUIRender;
 import ttk.muxiuesd.key.InputBinding;
+import ttk.muxiuesd.key.KeyBindings;
 import ttk.muxiuesd.system.abs.GameSystem;
+import ttk.muxiuesd.util.Util;
 
 /**
  * 游戏的GUI系统
@@ -64,9 +67,19 @@ public class GUISystem extends GameSystem implements IGUIRender, IMenuGUIRender,
 
     /**
      * 鼠标指针是否在UI组件上
+     * <p>
+     * 按当前屏幕的顶层组件实时做纯命中查询，不读取上一帧缓存；
+     * 这样 tick 中的世界输入门控与 GUI update 使用同一帧的鼠标位置和组件状态。
      * */
     public boolean mouseOverUI () {
-        return this.screenNotNull() && this.getCurScreen().isMouseOver();
+        if (!this.screenNotNull()) return false;
+
+        Vector2 mouseUIPosition = Util.getMouseUIPosition();
+        return this.getCurScreen().isPointerOverUI(
+            mouseUIPosition.x,
+            mouseUIPosition.y,
+            KeyBindings.PlayerUseItem.wasPressed() || KeyBindings.PlayerShoot.wasPressed()
+        );
     }
 
     public void setCurScreen (UIScreen curScreen) {
