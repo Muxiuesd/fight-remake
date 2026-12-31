@@ -13,7 +13,6 @@ import ttk.muxiuesd.ui.abs.FightUIScreen;
 import ttk.muxiuesd.ui.components.CreateNewWorldButtonUI;
 import ttk.muxiuesd.ui.components.SavesListUI;
 import ttk.muxiuesd.ui.components.WorldSaveButtonUI;
-import ttk.muxiuesd.ui.text.Text;
 import ttk.muxiuesd.util.Util;
 import ttk.muxiuesd.world.WorldInfo;
 
@@ -120,7 +119,10 @@ public class WorldsMenuUIScreen extends FightUIScreen {
 
                 //添加存档按钮UI
                 WorldSaveButtonUI worldButton = new WorldSaveButtonUI(worldName, worldSeed);
-                worldButton.setText(new Text().add(worldName).build());
+                worldButton.setSize(
+                    this.getSavesList().getWidth() - this.getSavesList().getScrollbar().getWidth(),
+                    WorldSaveButtonUI.ROW_HEIGHT
+                );
                 this.getSavesList().addItem(worldButton);
             }catch (Exception e) {
                 //结构不完整（缺少 STRING/LONG 组等）时跳过，保证其他存档可正常显示
