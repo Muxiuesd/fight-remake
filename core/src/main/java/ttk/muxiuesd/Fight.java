@@ -2,6 +2,7 @@ package ttk.muxiuesd;
 
 import com.badlogic.gdx.math.MathUtils;
 import ttk.muxiuesd.util.Info;
+import ttk.muxiuesd.world.entity.player.GameMode;
 
 public class Fight {
     public static final String NAMESPACE = "fight";
@@ -24,6 +25,8 @@ public class Fight {
     //世界的名称，也会作为存档文件夹的名称
     public static final Info<String> WORLD_NAME = Info.create("world_name", "null_world");
     public static final Info<Long> WORLD_SEED = Info.create("world_seed", 114514L);
+    //新建世界时首次创建的玩家使用的游戏模式；玩家存档中的当前模式优先
+    public static final Info<String> INITIAL_GAME_MODE = Info.create("initial_game_mode", GameMode.SURVIVAL.getId());
     //UI的调试框是否渲染
     public static final Info<Boolean> UI_DEBUG_BOX_RENDER = Info.create("ui_debug_box_render", true);
     //玩家的听觉范围，单位：世界中的1米

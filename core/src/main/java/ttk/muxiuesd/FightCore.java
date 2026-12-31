@@ -16,6 +16,7 @@ import ttk.muxiuesd.render.camera.GUICamera;
 import ttk.muxiuesd.render.instance.GUIRenderProcessor;
 import ttk.muxiuesd.render.shader.ShaderScheduler;
 import ttk.muxiuesd.render.shader.ShadersReg;
+import ttk.muxiuesd.screen.CreateNewWorldScreen;
 import ttk.muxiuesd.screen.MainGameScreen;
 import ttk.muxiuesd.screen.StartMenuScreen;
 import ttk.muxiuesd.screen.WorldsMenuScreen;
@@ -45,6 +46,7 @@ public class FightCore extends GameCore {
 
     public StartMenuScreen startMenuScreen;
     public WorldsMenuScreen worldsMenuScreen;
+    public CreateNewWorldScreen createNewWorldScreen;
     public MainGameScreen mainGameScreen;
 
     public GUIRenderProcessor guiRenderProcessor;
@@ -71,6 +73,7 @@ public class FightCore extends GameCore {
         //游戏界面初始化，在各自的screen里面注册各自需要的渲染处理器
         this.startMenuScreen = new StartMenuScreen();
         this.worldsMenuScreen = new WorldsMenuScreen();
+        this.createNewWorldScreen = new CreateNewWorldScreen();
         this.mainGameScreen = new MainGameScreen();
 
         GameSystemManager.getInstance()

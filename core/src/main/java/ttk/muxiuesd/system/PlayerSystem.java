@@ -81,7 +81,12 @@ public class PlayerSystem extends WorldSystem implements Tickable {
             this.playerLoaded = true;   //已游玩过：进入时保持上次退出位置
             Log.print(TAG(), "探查到玩家数据文件，读取玩家数据");
         }else {
-            this.setPlayer(Entities.PLAYER.create(getWorld()));
+            Player newPlayer = Entities.PLAYER.create(getWorld());
+            //仅新玩家采用创建世界时选择的初始模式；读取已有玩家存档时不覆盖当前模式
+            newPlayer.setGameMode(GameMode.fromId(
+                WorldInfoTypes.STRING.get(Fight.INITIAL_GAME_MODE)
+            ));
+            this.setPlayer(newPlayer);
             this.playerLoaded = false;   //首次进入：进入时放到出生点
             Log.print(TAG(), "未探查到玩家数据文件，新建玩家实体");
         }
