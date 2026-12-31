@@ -70,11 +70,12 @@
 ### 1. UIButton 点击：方案 B（按下→松开触发）
 - `UIButton` 及子类（`FightUIButton`/`UITextButton`/`FightUITextButton`/`UIButtonListItem` 等）的**左键点击**采用**方案 B**：
   - **按下帧**：只记录"待确认"状态 `pendingClick=true` + 保存按下坐标，**不立即触发 clickEvent**。
-  - **每帧 update 检测**：松开且鼠标仍在按钮上 → 触发 clickEvent + 播放音效；按住但鼠标移出 → 取消；不可见/禁用 → 取消。
+  - **每帧 update 检测**：松开且 `isMouseOver()` 为真 → 触发 clickEvent + 播放音效；按住但悬停状态已被清除 → 取消；不可见/禁用 → 取消。
   - 右键等其他按键仍由子类自行判断。
 - **其他组件（如快捷栏 SlotUI）保持方案 A（按下即发）**，不受影响。
 - **按下贴图状态机**：按住 = 按下贴图、悬停 = 悬停贴图、移开 = 普通贴图。
 - **防御点**：组件移除时（`removeComponent`）要取消 `pendingClick`，防止状态残留/复用误触发。
+- **拖出后松手仍触发点击不是问题（2026-12-30 用户确认）**：在 `UIButton` 上左键按下后，按住并把指针拖出按钮（包括拖出按钮所在顶层面板）再松开，仍触发本次点击（回调使用按下时记录的 `pendingInteractPos`），属于明确的预期行为。不得再登记为“误触”缺陷，也不要把“拖出即取消”当作必须修的逻辑；见 `docs/问题清单.md` 的 `I-E5`。
 
 ### 2. UI 状态管理流程
 - `UIScreen.update` 每帧：开头 `setMouseOver(false)` 清标记 → 遍历组件做**命中检测**（`rectangle(getX(), getY(), w, h).contains(鼠标GUI坐标)`）→ 命中则 `setMouseOver(true)` + `mouseOver(interactGrid)`。

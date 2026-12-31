@@ -122,7 +122,8 @@ description: fight_remake（Java17+libGDX 1.14.2 的 2D 游戏）项目的开发
 
 ## 八、UI / 物品 / 事件 / 渲染约定
 
-- **UIButton 左键采用方案 B（按下→松开触发）**：按下帧只记 `pendingClick`+坐标，每帧检测"松开且仍在按钮上"才触发；按住移出/不可见/禁用则取消。其他组件（快捷栏 SlotUI 等）保持方案 A（按下即发）。组件移除时取消 `pendingClick` 防残留。
+- **UIButton 左键采用方案 B（按下→松开触发）**：按下帧只记 `pendingClick`+坐标，每帧检测松开且 `isMouseOver()` 为真才触发；按住但悬停状态已被清除/不可见/禁用则取消。其他组件（快捷栏 SlotUI 等）保持方案 A（按下即发）。组件移除时取消 `pendingClick` 防残留。
+- **拖出按钮后松手仍触发点击不是问题（2026-12-30 用户确认）**：在按钮上按下后按住拖出按钮（含拖出所在顶层面板）再松开，仍会执行本次点击；这是预期行为，**不得再当“误触”缺陷登记，也不要改为“拖出即取消”**（见 `docs/问题清单.md` 的 `I-E5`）。
 - **玩家输入门控**：鼠标悬停 HUD UI 时不处理鼠标操作与世界交互（`!mouseOverUI()` 门控）；但键盘操作（移动/丢弃/数字键）只受 `curScreen==HUD` 门控。`mouseOverUI()` 在 tick 中实时调用 `UIScreen.isPointerOverUI` 纯查询（当前屏幕顶层组件矩形 + 本帧鼠标 GUI 坐标 + 帧首采样左键状态），不读上一帧 `UIScreen.mouseOver` 缓存；UI 组件 update/点击仍只在 GUI update 每帧执行一次，不要搬进 tick。
 - **游戏模式（生存/创造）**：`Player.gameMode` 由 `GameMode` 枚举保存（`Player.CODEC` 的 `optionalField("gameMode")`，旧存档缺字段按生存）。HUD 下 G 键（`PlayerSwitchGameMode`）切换模式，重生继承旧模式。创造模式：`LivingEntity.applyDamage` 入口由 `canBeDamaged()` 免伤；敌人 `updateTarget`/`isInvalidTarget` 把创造玩家当无效目标；`BulletCollisionSystem` 敌方子弹目标排除创造玩家并跳过 `!canBeDamaged()`，子弹穿过不销毁；HUD 血条隐藏；背包界面的 F 仅在创造模式切换创造背包。新增外部伤害或索敌入口时必须复用这组门控。
 - **物品**：
