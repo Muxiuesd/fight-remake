@@ -1,7 +1,6 @@
 package ttk.muxiuesd.ui.components;
 
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import game.muxiuesd.bedrockcore.app.ui.abs.UIComponent;
@@ -21,9 +20,7 @@ import ttk.muxiuesd.world.entity.abs.StatusEffect;
  * 可以重复利用
  * */
 public class EffectUI extends UIComponent {
-    public static final int FONT_SIZE = 16; //字体大小，最好是8的整数倍，不然中文字体会糊
-    public static final float FONT_SCALE = 0.5f; //字体缩放，最好缩放后也是8的整数倍
-    public static float TRUE_FONT_SIZE = FONT_SIZE * FONT_SCALE; //真实渲染出来的字体大小
+    public static final float FONT_RENDER_SIZE = Fonts.MC_RENDER_SIZE; //字体实际显示大小
 
     /// 上下左右边界大小
     public static final int LEFT = 3;
@@ -70,9 +67,10 @@ public class EffectUI extends UIComponent {
         int renderHeight = this.background.getTexture().getHeight();
 
         if (this.effectText != null) {
-            BitmapFont bitmapFont = this.getFontHolder().getFont((int) TRUE_FONT_SIZE);
-            float effectTextWidth = TextUtil.getTextRenderWidth(bitmapFont, this.effectText.getString());
-            float effectDurationTextWidth = TextUtil.getTextRenderWidth(bitmapFont, this.effectDurationText.getString());
+            float effectTextWidth = TextUtil.getTextRenderWidth(
+                this.getFontHolder(), FONT_RENDER_SIZE, this.effectText.getString());
+            float effectDurationTextWidth = TextUtil.getTextRenderWidth(
+                this.getFontHolder(), FONT_RENDER_SIZE, this.effectDurationText.getString());
 
             renderWidth += (int) Math.max(effectTextWidth, effectDurationTextWidth);
         }
@@ -102,26 +100,22 @@ public class EffectUI extends UIComponent {
         //绘制状态效果的图标
         batch.draw(uiTexture, iconRenderX, iconRenderY, 18f, 18f);
 
-        BitmapFont font = Fonts.MC.getFont(FONT_SIZE);
-        font.getData().setScale(FONT_SCALE);
-
         float textRenderX = iconRenderX + 2;
         float textRenderY = iconRenderY + 2;
 
-        //绘制状态效果名称
-        TextUtil.draw(batch, font, this.getEffectText().getString(),
-            textRenderX + ICON_WIDTH,
-            textRenderY + TRUE_FONT_SIZE * 2
-        );
+        try (TextUtil.FontScope font = TextUtil.useFont(this.getFontHolder(), FONT_RENDER_SIZE)) {
+            //绘制状态效果名称
+            font.drawColored(batch, this.getEffectText().getString(),
+                textRenderX + ICON_WIDTH,
+                textRenderY + FONT_RENDER_SIZE * 2
+            );
 
-        //绘制剩余时间
-        TextUtil.draw(batch, font, this.getEffectDurationText().getString(),
-            textRenderX + ICON_WIDTH,
-            textRenderY + TRUE_FONT_SIZE - 2
-        );
-
-        //恢复共享字体的缩放，防止影响其他使用同一字体的组件
-        font.getData().setScale(1f);
+            //绘制剩余时间
+            font.drawColored(batch, this.getEffectDurationText().getString(),
+                textRenderX + ICON_WIDTH,
+                textRenderY + FONT_RENDER_SIZE - 2
+            );
+        }
     }
 
     public NinePatch getBackground () {

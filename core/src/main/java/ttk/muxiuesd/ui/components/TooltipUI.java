@@ -1,7 +1,6 @@
 package ttk.muxiuesd.ui.components;
 
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.math.GridPoint2;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Array;
@@ -25,8 +24,7 @@ import ttk.muxiuesd.world.item.ItemStack;
  * 显示物品的名称、各种属性、耐久等等信息，通常位置跟随鼠标
  * */
 public class TooltipUI extends UIComponent {
-    public static final int FONT_SIZE = 16; //字体大小，最好是8的整数倍，不然中文字体会糊
-    public static final float FONT_SCALE = 0.5f; //字体缩放，最好缩放后也是8的整数倍
+    public static final float FONT_RENDER_SIZE = Fonts.MC_RENDER_SIZE; //字体实际显示大小
     /// 上下左右边界大小
     public static final int LEFT = 2, RIGHT = 2, TOP = 2, BOTTOM = 2;
 
@@ -123,24 +121,20 @@ public class TooltipUI extends UIComponent {
         ItemStack itemStack = this.getDisplayItemStack();
         if (itemStack.isVoid()) return;
 
-        //字体的真实渲染大小
-        int trueFontSize = (int) (FONT_SIZE * FONT_SCALE);
-
         //计算词条总的宽度和高度
         float renderWidth = LEFT + RIGHT;
         float renderHeight = TOP + BOTTOM;
         Array<Text> textArray = itemStack.getTooltips();
         if (textArray.size > 0) {
-            renderHeight += (trueFontSize + 3) * textArray.size;
+            renderHeight += (FONT_RENDER_SIZE + 3) * textArray.size;
 
             float maxLength = 0;
             //查找最大
             for (Text text : textArray) {
                 maxLength = Math.max(
                     maxLength,
-                    //这里要用字体的真实渲染大小去计算宽度
                     TextUtil.getTextRenderWidth(
-                        this.getFontHolder(), trueFontSize, TextUtil.getPlainText(text.getString())
+                        this.getFontHolder(), FONT_RENDER_SIZE, text.getString()
                     )
                 );
             }
@@ -162,14 +156,10 @@ public class TooltipUI extends UIComponent {
             .getNinePatch()
             .draw(batch, renderX + 1, renderY + 1, renderWidth - 2, renderHeight - 2);
 
-        BitmapFont font = this.getFontHolder().getFont(FONT_SIZE);
-
         //绘制词条文本
         this.drawTooltipsText(batch,
             new Vector2(renderX, renderY + renderHeight),
-            textArray,
-            font,
-            trueFontSize);
+            textArray);
     }
 
     /**
@@ -217,25 +207,22 @@ public class TooltipUI extends UIComponent {
     /**
      * 绘制词条文本
      * @param position 起始位置
-     * @param fontRenderSize 字体的真实渲染大小
      * */
     public void drawTooltipsText (Batch batch, Vector2 position,
-                                  Array<Text> textArray, BitmapFont bitmapFont,
-                                  int fontRenderSize) {
+                                  Array<Text> textArray) {
         //边界计算
         int leftEdge = LEFT * 2;
         int topEdge = TOP * 2;
 
         float renderX = position.x + leftEdge;
-        bitmapFont.getData().setScale(FONT_SCALE);
-        for (int index = 0; index < textArray.size; index++) {
-            float renderY = position.y - topEdge - index * (fontRenderSize + 2);
+        try (TextUtil.FontScope font = TextUtil.useFont(this.getFontHolder(), FONT_RENDER_SIZE)) {
+            for (int index = 0; index < textArray.size; index++) {
+                float renderBaseline = position.y - topEdge - index * (FONT_RENDER_SIZE + 2);
 
-            Text text = textArray.get(index);
-            TextUtil.draw(batch, bitmapFont, text.getString(), renderX, renderY);
+                Text text = textArray.get(index);
+                font.drawColored(batch, text.getString(), renderX, renderBaseline, com.badlogic.gdx.graphics.Color.WHITE);
+            }
         }
-        //设置共享字体的缩放后必须恢复，防止影响其他使用同一字体的组件
-        bitmapFont.getData().setScale(1f);
     }
 
     /**

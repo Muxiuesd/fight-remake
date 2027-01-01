@@ -12,6 +12,7 @@ import ttk.muxiuesd.command.CommandParameter;
 import ttk.muxiuesd.command.CommandSuggestion;
 import ttk.muxiuesd.command.RegisteredCommand;
 import ttk.muxiuesd.registry.Fonts;
+import ttk.muxiuesd.util.TextUtil;
 import ttk.muxiuesd.util.Util;
 
 import java.util.List;
@@ -22,8 +23,7 @@ import java.util.List;
  * 文本框保持焦点；上/下键由 ChatUIScreen 交给 CommandAssistant，Tab 确认后才写回文本框。</p>
  */
 public final class ChatCommandHintsOverlay extends UIComponent {
-    public static final int FONT_SIZE = ChatDisplayLayout.FONT_SIZE;
-    public static final float FONT_SCALE = ChatDisplayLayout.FONT_SCALE;
+    public static final float FONT_RENDER_SIZE = ChatDisplayLayout.FONT_RENDER_SIZE;
 
     private static final float PADDING_X = 4f;
     private static final float PADDING_Y = 3f;
@@ -142,9 +142,9 @@ public final class ChatCommandHintsOverlay extends UIComponent {
     public void draw (Batch batch, UIPanel parent) {
         if (!this.assistant.isCommandContext() || this.totalRows <= 0) return;
 
-        BitmapFont font = Fonts.MC.getFont(FONT_SIZE);
-        font.getData().setScale(FONT_SCALE);
-        try {
+        float oldPackedColor = batch.getPackedColor();
+        try (TextUtil.FontScope fontScope = TextUtil.useFont(Fonts.MC, FONT_RENDER_SIZE)) {
+            BitmapFont font = fontScope.getFont();
             float x = this.getAbsX();
             float y = this.getAbsY();
             float width = this.getWidth();
@@ -165,9 +165,7 @@ public final class ChatCommandHintsOverlay extends UIComponent {
                 this.drawCommandRows(batch, font, x, width, rowTop, rowHeight, rowStep);
             }
         } finally {
-            font.getData().setScale(1f);
-            font.setColor(Color.WHITE);
-            batch.setColor(Color.WHITE);
+            batch.setPackedColor(oldPackedColor);
         }
     }
 

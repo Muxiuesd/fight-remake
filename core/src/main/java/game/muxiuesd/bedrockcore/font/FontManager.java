@@ -16,9 +16,10 @@ public class FontManager {
 
     /**
      * 注册一种字体
+     * @param rasterSize 这一字体固定栅格化时使用的像素大小
      * */
-    public static FontHolder registerFont (Identifier identifier, FileHandle fontFile) {
-        FontHolder fontHolder = new FontHolder(identifier, loadGenerator(fontFile));
+    public static FontHolder registerFont (Identifier identifier, FileHandle fontFile, int rasterSize) {
+        FontHolder fontHolder = new FontHolder(identifier, loadGenerator(fontFile), rasterSize);
         FONT_HOLDERS.put(identifier.getID(), fontHolder);
         return fontHolder;
     }

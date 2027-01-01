@@ -1,10 +1,9 @@
 package game.muxiuesd.bedrockcore.app.ui.components;
 
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import game.muxiuesd.bedrockcore.app.interfaces.ui.UIListItem;
-import game.muxiuesd.bedrockcore.font.FontHolder;
+import ttk.muxiuesd.registry.Fonts;
 import ttk.muxiuesd.ui.components.FightUITextButton;
 import ttk.muxiuesd.ui.text.Text;
 import ttk.muxiuesd.util.TextUtil;
@@ -39,18 +38,13 @@ public class UIButtonListItem extends FightUITextButton implements UIListItem {
 
         //渲染字体
         if (getText() != null) {
-            BitmapFont bitmapFont = this.getFontHolder().getFont(FontHolder.FONT_SIZE);
-            bitmapFont.getData().setScale(FontHolder.FONT_SCALE);
-
-            //让文本在按钮中央渲染
-            int renderSize = this.getFontRenderSize(FontHolder.FONT_SIZE, FontHolder.FONT_SCALE);
-            float renderWidth = TextUtil.getTextRenderWidth(bitmapFont, this.getText().getString());
-            float renderX = x + (getWidth() - renderWidth) / 2;
-
-            TextUtil.draw(batch, bitmapFont, this.getText().getString(), renderX, y + renderSize + DEFAULT_EDGE);
-
-            //恢复共享字体的缩放，防止影响其他使用同一字体的组件
-            bitmapFont.getData().setScale(1f);
+            try (TextUtil.FontScope font = TextUtil.useFont(this.getFontHolder(), this.getFontRenderSize())) {
+                //让文本在按钮中央渲染
+                float renderWidth = font.measureColored(this.getText().getString());
+                float renderX = x + (getWidth() - renderWidth) / 2;
+                font.drawColored(batch, this.getText().getString(), renderX,
+                    y + this.getFontRenderSize() + DEFAULT_EDGE, com.badlogic.gdx.graphics.Color.WHITE);
+            }
         }
     }
 

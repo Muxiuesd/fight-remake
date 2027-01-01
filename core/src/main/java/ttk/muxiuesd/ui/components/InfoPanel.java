@@ -2,7 +2,6 @@ package ttk.muxiuesd.ui.components;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.math.GridPoint2;
 import game.muxiuesd.bedrockcore.app.ui.components.UIPanel;
 import ttk.muxiuesd.Fight;
@@ -30,8 +29,7 @@ public class InfoPanel extends UIPanel {
     public static final float ROW_SPACING = 1f;          //行与行之间的间距
     public static final float BOX_PADDING_X = 4f;        //半透明黑框的左右内边距
     public static final float BOX_PADDING_Y = 1f;        //半透明黑框的上下内边距
-    public static final int FONT_SIZE = 16;               //信息字体大小
-    public static final float FONT_SCALE = 0.5f;
+    public static final float FONT_RENDER_SIZE = Fonts.MC_RENDER_SIZE; //信息字体实际显示大小
     public static final float BOX_ALPHA = 0.3f;   //半透明黑框的不透明度
 
     /// 单例模式
@@ -101,45 +99,39 @@ public class InfoPanel extends UIPanel {
         if (!this.isVisible()) return;
         if (this.infoEntries.isEmpty()) return;
 
-        BitmapFont font = Fonts.MC.getFont(FONT_SIZE);
-        font.getData().setScale(FONT_SCALE);
-        //字体的真实度量：getAscent() 为正（基线到字形顶），getDescent() 为负（基线到字形底，方向向下）。
-        //不能直接用 ascent + descent 算行高（会因 descent 为负而严重缩小），必须用 getLineHeight()（保证为正）。
-        float ascent = font.getAscent();
-        float lineHeight = font.getLineHeight();
-        //行高 = 字形总高 + 上下内边距，保证黑框能完整包裹字形
-        float rowHeight = lineHeight + BOX_PADDING_Y * 2f;
+        try (TextUtil.FontScope font = TextUtil.useFont(Fonts.MC, FONT_RENDER_SIZE)) {
+            //作用域中的度量与字形均已按实际显示大小缩放，可直接用于排版。
+            float lineHeight = font.getLineHeight();
+            //行高 = 字形总高 + 上下内边距，保证黑框能完整包裹字形
+            float rowHeight = lineHeight + BOX_PADDING_Y * 2f;
 
-        float x = this.getX();
-        float y = this.getY();
+            float x = this.getX();
+            float y = this.getY();
 
-        //渲染所有的信息条目
-        for (int i = 0; i < this.infoEntries.size(); i++) {
-            String text = this.infoEntries.get(i).getTextString();
-            //测量文本实际渲染宽度，据此决定黑框宽度
-            float textWidth = TextUtil.getTextRenderWidth(font, text);
-            //行的顶部：GUI 坐标系 y 轴向上，面板锚点在顶部，行从上往下排
-            float rowTop = y - i * (rowHeight + ROW_SPACING);
-            //黑框底部：SpriteBatch.draw 的 y 是矩形的底部，矩形向上延伸 rowHeight，
-            //故黑框覆盖 [rowTop-rowHeight, rowTop]，恰好是一行，且首行不超出屏幕顶部
-            float boxBottom = rowTop - rowHeight + 1f;
-            //文字基线：让字形顶部正好落在黑框顶部内侧（顶部留 padding），
-            //即 baseline + ascent = rowTop - padding → baseline = rowTop - padding - ascent；
-            //此时字形底 = baseline + descent = boxBottom + padding，底部也留 padding，字形精确居中于黑框
-            float textBaseline = rowTop - BOX_PADDING_Y - ascent;
+            //渲染所有的信息条目
+            for (int i = 0; i < this.infoEntries.size(); i++) {
+                String text = this.infoEntries.get(i).getTextString();
+                //测量文本实际渲染宽度，据此决定黑框宽度
+                float textWidth = font.measureColored(text);
+                //行的顶部：GUI 坐标系 y 轴向上，面板锚点在顶部，行从上往下排
+                float rowTop = y - i * (rowHeight + ROW_SPACING);
+                //黑框底部：SpriteBatch.draw 的 y 是矩形的底部，矩形向上延伸 rowHeight，
+                //故黑框覆盖 [rowTop-rowHeight, rowTop]，恰好是一行，且首行不超出屏幕顶部
+                float boxBottom = rowTop - rowHeight + 1f;
+                //文字从行顶边内缩 padding 的顶边换算到字体基线，顶、底都留相同内边距。
+                float textBaseline = font.baselineFromTop(rowTop - BOX_PADDING_Y);
 
-            //半透明黑色背景框（方案A：1×1 白像素 + batch.setColor 调整颜色与透明度）
-            batch.setColor(0f, 0f, 0f, BOX_ALPHA);
-            batch.draw(Util.getWhitePixel(),
-                x, boxBottom,
-                textWidth + BOX_PADDING_X * 2,
-                rowHeight);
-            batch.setColor(Color.WHITE);
+                //半透明黑色背景框（方案A：1×1 白像素 + batch.setColor 调整颜色与透明度）
+                batch.setColor(0f, 0f, 0f, BOX_ALPHA);
+                batch.draw(Util.getWhitePixel(),
+                    x, boxBottom,
+                    textWidth + BOX_PADDING_X * 2,
+                    rowHeight);
+                batch.setColor(Color.WHITE);
 
-            //绘制文本（TextUtil.draw 的 y 是基线，字形从基线向上延伸）
-            TextUtil.draw(batch, font, text, x + BOX_PADDING_X, textBaseline);
+                //绘制文本（字体绘制参数是基线，字形从基线向上延伸）
+                font.drawColored(batch, text, x + BOX_PADDING_X, textBaseline, Color.WHITE);
+            }
         }
-        //恢复大小
-        font.getData().setScale(1f);
     }
 }

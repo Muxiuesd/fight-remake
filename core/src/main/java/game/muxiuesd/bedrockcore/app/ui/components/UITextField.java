@@ -11,6 +11,7 @@ import com.badlogic.gdx.math.Vector2;
 import game.muxiuesd.bedrockcore.app.ui.abs.UIComponent;
 import game.muxiuesd.bedrockcore.font.FontHolder;
 import game.muxiuesd.bedrockcore.util.ScissorUtil;
+import ttk.muxiuesd.registry.Fonts;
 import ttk.muxiuesd.render.camera.GUICamera;
 import ttk.muxiuesd.util.TextUtil;
 import ttk.muxiuesd.util.Util;
@@ -39,7 +40,7 @@ public class UITextField extends UIComponent {
     private int maxLength;                  //最大字符数
     private String tipText;                 //提示文本
     private FontHolder fontHolder;          //字体持有
-    private int fontSize;                   //字体的字号大小（并不是最终的渲染大小）
+    private float renderSize;               //字体实际显示大小，与 FontHolder 的栅格大小无关
     private Color textColor;                //输入文本字体的渲染颜色
     private Color tipTextColor;             //提示文本字体的渲染颜色
 
@@ -81,7 +82,7 @@ public class UITextField extends UIComponent {
         super(x, y, width, height, new GridPoint2((int) width, (int) height));
 
         this.fontHolder = fontHolder;
-        this.fontSize = FontHolder.FONT_SIZE;
+        this.renderSize = Fonts.MC_RENDER_SIZE;
         this.textStringBuilder = new StringBuilder();
         this.maxLength = 100;
         this.tipText = "请输入文本";
@@ -205,79 +206,75 @@ public class UITextField extends UIComponent {
             displayColor = this.tipTextColor;
         }
 
-        BitmapFont bitmapFont = this.getFont();
-        bitmapFont.getData().setScale(FontHolder.FONT_SCALE);
-        float renderHeight = TextUtil.getTextRenderHeight(bitmapFont, displayText);
-        float renderX = x + this.paddingLeft;   //基于左边
-        float renderY = y + renderHeight + 1f;
-        //如果有背景贴图要渲染，就让字体渲染的起始高度再往上偏移一个背景的下边界高度
-        if (hasBackground) renderY += background.getPadBottom();
+        try (TextUtil.FontScope font = TextUtil.useFont(this.getFontHolder(), this.renderSize)) {
+            float renderHeight = font.measureColoredHeight(displayText);
+            float renderX = x + this.paddingLeft;   //基于左边
+            float renderBaseline = y + renderHeight + 1f;
+            //如果有背景贴图要渲染，就让字体渲染的起始高度再往上偏移一个背景的下边界高度
+            if (hasBackground) renderBaseline += background.getPadBottom();
 
-        //让光标始终位于可视区域内：输入末尾超出显示范围时，文本会跟着光标向左滚动
-        this.updateHorizontalScroll(bitmapFont);
-        float scrolledRenderX = renderX - this.horizontalScrollOffset;
+            //让光标始终位于可视区域内：输入末尾超出显示范围时，文本会跟着光标向左滚动
+            this.updateHorizontalScroll(font);
+            float scrolledRenderX = renderX - this.horizontalScrollOffset;
 
-        //裁剪字体渲染避免超出区域
-        ScissorUtil.beginScissor(
-            batch, GUICamera.INSTANCE.getCamera(),
-            x + this.paddingLeft, y,
-            getWidth() - this.paddingLeft - this.paddingRight, getHeight()
-        );
+            //裁剪字体渲染避免超出区域
+            ScissorUtil.beginScissor(
+                batch, GUICamera.INSTANCE.getCamera(),
+                x + this.paddingLeft, y,
+                getWidth() - this.paddingLeft - this.paddingRight, getHeight()
+            );
 
-        TextUtil.draw(batch, bitmapFont, displayText, scrolledRenderX, renderY, displayColor);
+            font.drawColored(batch, displayText, scrolledRenderX, renderBaseline, displayColor);
 
 
-        /// 绘制光标（仅聚焦且可见）
-        boolean maxLengthWarning = this.maxLengthWarningTimer > 0f;
-        if (isFocused() && (this.cursorVisible || maxLengthWarning)) {
-            float cursorX = renderX + this.getTextWidthBeforeIndex(this.cursorIndex)
-                - this.horizontalScrollOffset + CURSOR_X_OFFSET;
-            float cursorY = hasBackground ? y + background.getPadBottom() : y;
-            float height  = renderHeight + 2f;
+            /// 绘制光标（仅聚焦且可见）
+            boolean maxLengthWarning = this.maxLengthWarningTimer > 0f;
+            if (isFocused() && (this.cursorVisible || maxLengthWarning)) {
+                float cursorX = renderX + this.getTextWidthBeforeIndex(this.cursorIndex, font)
+                    - this.horizontalScrollOffset + CURSOR_X_OFFSET;
+                float cursorY = hasBackground ? y + background.getPadBottom() : y;
+                float height  = renderHeight + 2f;
 
-            if (maxLengthWarning) {
-                //临时把批次染成红色来绘制光标，绘制完成后必须还原公共批次的状态
-                Color batchColor = batch.getColor();
-                float previousR = batchColor.r;
-                float previousG = batchColor.g;
-                float previousB = batchColor.b;
-                float previousA = batchColor.a;
-                batch.setColor(MAX_LENGTH_WARNING_COLOR);
-                this.cursorPatch.draw(batch, cursorX, cursorY, CURSOR_WIDTH, height);
-                batch.setColor(previousR, previousG, previousB, previousA);
-            } else {
-                this.cursorPatch.draw(batch, cursorX, cursorY, CURSOR_WIDTH, height);
+                if (maxLengthWarning) {
+                    //临时把批次染成红色来绘制光标，绘制完成后必须还原公共批次的状态
+                    Color batchColor = batch.getColor();
+                    float previousR = batchColor.r;
+                    float previousG = batchColor.g;
+                    float previousB = batchColor.b;
+                    float previousA = batchColor.a;
+                    batch.setColor(MAX_LENGTH_WARNING_COLOR);
+                    this.cursorPatch.draw(batch, cursorX, cursorY, CURSOR_WIDTH, height);
+                    batch.setColor(previousR, previousG, previousB, previousA);
+                } else {
+                    this.cursorPatch.draw(batch, cursorX, cursorY, CURSOR_WIDTH, height);
+                }
             }
+
+            //结束裁剪
+            ScissorUtil.endScissor(batch);
         }
-
-        //结束裁剪
-        ScissorUtil.endScissor(batch);
-
-        //恢复共享字体的缩放，防止影响其他使用同一字体的组件，要在光标绘制之后恢复，不然会导致光标位置渲染错误
-        bitmapFont.getData().setScale(1f);
     }
 
     /**
      * 根据光标位置调整水平滚动偏移，保证光标所在位置处于文本框的可视范围内。
      * <p>
-     * 调用时字体已经缩放为 {@link FontHolder#FONT_SCALE}。
-     * @param bitmapFont 当前用于测量的字体
+     * @param font 当前按实际显示大小设置好的字体作用域
      */
-    private void updateHorizontalScroll (BitmapFont bitmapFont) {
+    private void updateHorizontalScroll (TextUtil.FontScope font) {
         if (this.textStringBuilder.isEmpty()) {
             this.horizontalScrollOffset = 0f;
             return;
         }
 
         float visibleWidth = this.getVisibleTextWidth();
-        float textWidth = TextUtil.getTextRenderWidth(bitmapFont, this.textStringBuilder.toString());
+        float textWidth = font.measureColored(this.textStringBuilder.toString());
         float maxScrollOffset = Math.max(0f, textWidth - visibleWidth);
         if (maxScrollOffset <= 0f) {
             this.horizontalScrollOffset = 0f;
             return;
         }
 
-        float cursorWidth = this.getTextWidthBeforeIndex(this.cursorIndex);
+        float cursorWidth = this.getTextWidthBeforeIndex(this.cursorIndex, font);
         if (cursorWidth - this.horizontalScrollOffset > visibleWidth) {
             //光标在可视区域右侧，向右滚动到能够完整显示光标
             this.horizontalScrollOffset = cursorWidth - visibleWidth;
@@ -335,14 +332,12 @@ public class UITextField extends UIComponent {
         }
 
         final int length = this.textStringBuilder.length();
-        BitmapFont font = this.getFont();
-        font.getData().setScale(FontHolder.FONT_SCALE);
-        try {
+        try (TextUtil.FontScope font = TextUtil.useFont(this.getFontHolder(), this.renderSize)) {
             //字符之间的组合可能会导致宽度计算有差异，这个算法才是对的，非必要勿动
             float prevPrefixWidth = 0f;
             for (int i = 0; i < length; i++) {
                 String prefix = this.textStringBuilder.substring(0, i + 1);
-                float prefixWidth = TextUtil.getTextRenderWidth(font, prefix);
+                float prefixWidth = font.measureColored(prefix);
                 float charWidth = prefixWidth - prevPrefixWidth;
                 if (prevPrefixWidth + (charWidth / 2f) >= clickX) {
                     this.cursorIndex = i;
@@ -351,9 +346,6 @@ public class UITextField extends UIComponent {
                 prevPrefixWidth = prefixWidth;
             }
             this.cursorIndex = length;
-        }finally {
-            //恢复共享字体的缩放，防止影响其他使用同一字体的组件
-            font.getData().setScale(1f);
         }
     }
 
@@ -473,18 +465,18 @@ public class UITextField extends UIComponent {
     /**
      * 获取指定索引前的文本宽度（用于光标定位）
      * */
-    private float getTextWidthBeforeIndex (int index) {
+    private float getTextWidthBeforeIndex (int index, TextUtil.FontScope font) {
         if (index <= 0) return 0f;
 
         String before = textStringBuilder.substring(0, index);
-        return TextUtil.getTextRenderWidth(this.getFont(), before);
+        return font.measureColored(before);
     }
 
     /**
      * 获取BitmapFont
      * */
     public BitmapFont getFont () {
-        return this.getFontHolder().getFont(this.getFontSize());
+        return this.getFontHolder().getFont();
     }
 
     /**
@@ -584,12 +576,15 @@ public class UITextField extends UIComponent {
         return this;
     }
 
-    public int getFontSize () {
-        return this.fontSize;
+    public float getRenderSize () {
+        return this.renderSize;
     }
 
-    public UITextField setFontSize (int fontSize) {
-        this.fontSize = fontSize;
+    public UITextField setRenderSize (float renderSize) {
+        if (!Float.isFinite(renderSize) || renderSize <= 0f) {
+            throw new IllegalArgumentException("renderSize must be finite and positive");
+        }
+        this.renderSize = renderSize;
         return this;
     }
 

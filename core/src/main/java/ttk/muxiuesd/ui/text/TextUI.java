@@ -1,8 +1,7 @@
 package ttk.muxiuesd.ui.text;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.math.Vector2;
 import game.muxiuesd.bedrockcore.app.ui.abs.UIComponent;
 import game.muxiuesd.bedrockcore.app.ui.components.UIPanel;
@@ -11,48 +10,42 @@ import ttk.muxiuesd.registry.Fonts;
 import ttk.muxiuesd.util.TextUtil;
 
 /**
- * 文本UI组件
+ * 文本UI组件。
+ * <p>{@link #getX()}、{@link #getY()} 是文本行的左上角。{@code renderSize} 是实际显示像素大小，
+ * 不是字体栅格大小，也不是缩放倍率。文本按带颜色标记的文本绘制和测量。</p>
  * */
 public class TextUI extends UIComponent {
-    private GlyphLayout glyphLayout;
+    public static final float DEFAULT_RENDER_SIZE = Fonts.MC_RENDER_SIZE;
+
     private String text;
     private FontHolder fontHolder;
-    private int fontSize;
+    private float renderSize;
 
     public TextUI () {
         this("Null");
     }
     public TextUI (String text) {
-        this(Fonts.MC, text, 7);
+        this(Fonts.MC, text, DEFAULT_RENDER_SIZE);
     }
-    public TextUI (FontHolder fontHolder, String text, int fontSize) {
-        this.glyphLayout = new GlyphLayout();
+    public TextUI (FontHolder fontHolder, String text, float renderSize) {
         this.text = text;
         this.fontHolder = fontHolder;
-        this.fontSize = fontSize;
+        this.setRenderSize(renderSize);
     }
 
     @Override
     public void draw (Batch batch, UIPanel parent) {
-        BitmapFont font = this.getFontHolder().getFont(this.getFontSize());
-        TextUtil.draw(batch, font, this.getText(), getX(), getY() + this.getFontSize());
+        try (TextUtil.FontScope font = TextUtil.useFont(this.getFontHolder(), this.getRenderSize())) {
+            font.drawColored(batch, this.getText(), this.getX(),
+                font.baselineFromTop(this.getY()), Color.WHITE);
+        }
     }
 
     /**
-     * 获取整个文本渲染出来的宽度
+     * 获取整个文本按当前实际显示大小渲染出来的宽度。
      * */
     public float getRenderWidth () {
-        this.glyphLayout.setText(this.getFontHolder().getFont(this.getFontSize()), this.getText());
-        return glyphLayout.width;
-    }
-
-    public GlyphLayout getGlyphLayout () {
-        return this.glyphLayout;
-    }
-
-    public TextUI setGlyphLayout (GlyphLayout glyphLayout) {
-        this.glyphLayout = glyphLayout;
-        return this;
+        return TextUtil.getTextRenderWidth(this.getFontHolder(), this.getRenderSize(), this.getText());
     }
 
     public String getText () {
@@ -73,12 +66,16 @@ public class TextUI extends UIComponent {
         return this;
     }
 
-    public int getFontSize () {
-        return this.fontSize;
+    /** 实际显示的字体像素大小。 */
+    public float getRenderSize () {
+        return this.renderSize;
     }
 
-    public TextUI setFontSize (int fontSize) {
-        this.fontSize = fontSize;
+    public TextUI setRenderSize (float renderSize) {
+        if (!Float.isFinite(renderSize) || renderSize <= 0f) {
+            throw new IllegalArgumentException("renderSize must be finite and positive");
+        }
+        this.renderSize = renderSize;
         return this;
     }
 

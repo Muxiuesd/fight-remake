@@ -1,7 +1,6 @@
 package game.muxiuesd.bedrockcore.app.ui.components;
 
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.GridPoint2;
@@ -56,20 +55,13 @@ public class UITextButton extends UIButton {
         float y = getY(parent);
         //渲染字体
         if (this.text != null) {
-            BitmapFont bitmapFont = this.getFontHolder().getFont(FontHolder.FONT_SIZE);
-            bitmapFont.getData().setScale(FontHolder.FONT_SCALE);
-
-            //让文本在按钮中央渲染
-            int renderSize = this.getFontRenderSize(FontHolder.FONT_SIZE, FontHolder.FONT_SCALE);
-            float renderWidth = TextUtil.getTextRenderWidth(bitmapFont, this.getText().getString());
-            float renderX = x + (getWidth() - renderWidth) / 2;
-
-            //font.draw(batch, this.getText(), renderX, y + renderSize + DEFAULT_EDGE);
-
-            TextUtil.draw(batch, bitmapFont, this.getText().getString(), renderX, y + renderSize + DEFAULT_EDGE);
-
-            //恢复共享字体的缩放，防止影响其他使用同一字体的组件
-            bitmapFont.getData().setScale(1f);
+            try (TextUtil.FontScope font = TextUtil.useFont(this.getFontHolder(), this.getFontRenderSize())) {
+                //让文本在按钮中央渲染
+                float renderWidth = font.measureColored(this.getText().getString());
+                float renderX = x + (getWidth() - renderWidth) / 2;
+                font.drawColored(batch, this.getText().getString(), renderX,
+                    y + this.getFontRenderSize() + DEFAULT_EDGE, com.badlogic.gdx.graphics.Color.WHITE);
+            }
         }
     }
 
@@ -91,7 +83,8 @@ public class UITextButton extends UIButton {
         return this;
     }
 
-    public int getFontRenderSize (int fontSize, float fontScale) {
-        return (int) (fontSize * fontScale);
+    /** 按钮文本的实际显示大小（像素）；固定栅格字体不随该值重新生成。 */
+    public float getFontRenderSize () {
+        return Fonts.MC_RENDER_SIZE;
     }
 }

@@ -1,16 +1,15 @@
 package ttk.muxiuesd.ui.components;
 
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.math.GridPoint2;
 import game.muxiuesd.bedrockcore.app.ui.components.UIButton;
 import game.muxiuesd.bedrockcore.app.ui.components.UIButtonListItem;
 import game.muxiuesd.bedrockcore.app.ui.components.UIList;
-import game.muxiuesd.bedrockcore.font.FontHolder;
 import ttk.muxiuesd.Fight;
 import ttk.muxiuesd.FightCore;
 import ttk.muxiuesd.registry.Fonts;
 import ttk.muxiuesd.ui.text.LimitedTextUI;
+import ttk.muxiuesd.util.TextUtil;
 
 /**
  * 世界存档按钮，点击进入存档。
@@ -38,10 +37,8 @@ public class WorldSaveButtonUI extends UIButtonListItem implements UIButton.Clic
         this.worldName = worldName;
         this.worldSeed = worldSeed;
 
-        this.nameText = new LimitedTextUI(Fonts.MC, worldName, FontHolder.FONT_SIZE, NAME_MAX_CHARACTERS);
-        this.seedText = new LimitedTextUI(Fonts.MC, SEED_PREFIX + worldSeed, FontHolder.FONT_SIZE, SEED_MAX_CHARACTERS);
-        this.nameText.setFontScale(FontHolder.FONT_SCALE);
-        this.seedText.setFontScale(FontHolder.FONT_SCALE);
+        this.nameText = new LimitedTextUI(Fonts.MC, worldName, Fonts.MC_RENDER_SIZE, NAME_MAX_CHARACTERS);
+        this.seedText = new LimitedTextUI(Fonts.MC, SEED_PREFIX + worldSeed, Fonts.MC_RENDER_SIZE, SEED_MAX_CHARACTERS);
 
         this.setSize(this.getWidth(), ROW_HEIGHT);
         this.setClickEvent(this);
@@ -96,10 +93,11 @@ public class WorldSaveButtonUI extends UIButtonListItem implements UIButton.Clic
 
     private void layoutTexts (float itemX, float itemY) {
         float textWidth = Math.max(0f, this.getWidth() - TEXT_PADDING_X * 2f);
-        BitmapFont font = Fonts.MC.getFont(FontHolder.FONT_SIZE);
-        //字体度量是不随 setScale 改变的原始值，排版时显式乘上实际字体缩放。
-        float fontScale = this.nameText.getFontScale();
-        float lineHeight = font.getLineHeight() * fontScale;
+        float lineHeight;
+        try (TextUtil.FontScope font = TextUtil.useFont(Fonts.MC, this.nameText.getRenderSize())) {
+            //字体度量随作用域设定的实际显示大小更新，不能再额外乘缩放。
+            lineHeight = font.getLineHeight();
+        }
 
         float lineStep = lineHeight + LINE_GAP;
         float textBlockHeight = lineHeight * 2f + LINE_GAP;

@@ -8,6 +8,7 @@ import com.badlogic.gdx.math.GridPoint2;
 import game.muxiuesd.bedrockcore.app.ui.abs.UIComponent;
 import game.muxiuesd.bedrockcore.app.ui.components.UIPanel;
 import ttk.muxiuesd.registry.Fonts;
+import ttk.muxiuesd.util.TextUtil;
 import ttk.muxiuesd.util.Util;
 
 import java.util.ArrayList;
@@ -19,8 +20,7 @@ import java.util.ArrayList;
  * {@link ttk.muxiuesd.ui.components.ChatHudOverlay} 负责，组件本身不读取 ChatSystem，也不发送消息。</p>
  */
 public class ChatMessageWidget extends UIComponent {
-    public static final int FONT_SIZE = 16;
-    public static final float FONT_SCALE = 0.5f;
+    public static final float FONT_RENDER_SIZE = Fonts.MC_RENDER_SIZE;
     public static final float TEXT_PADDING_X = 2f;
     public static final float TEXT_PADDING_Y = 1f;
     public static final float ROW_SPACING = 1f;
@@ -59,17 +59,15 @@ public class ChatMessageWidget extends UIComponent {
             return;
         }
 
-        BitmapFont font = Fonts.MC.getFont(FONT_SIZE);
-        font.getData().setScale(FONT_SCALE);
-        try {
-            float lineHeight = font.getLineHeight();
-            this.ascent = font.getAscent();
+        try (TextUtil.FontScope fontScope = TextUtil.useFont(Fonts.MC, FONT_RENDER_SIZE)) {
+            BitmapFont font = fontScope.getFont();
+            //字体度量已随实际显示大小更新，不能再乘缩放倍率。
+            float lineHeight = fontScope.getLineHeight();
+            this.ascent = fontScope.getAscent();
             this.rowHeight = lineHeight + TEXT_PADDING_Y * 2f;
             this.rowStep = this.rowHeight + ROW_SPACING;
             this.lines.clear();
             if (maxTextWidth > 0f) this.wrapText(text, font, maxTextWidth);
-        } finally {
-            font.getData().setScale(1f);
         }
 
         this.lastText = text;
@@ -112,9 +110,9 @@ public class ChatMessageWidget extends UIComponent {
     public void draw (Batch batch, UIPanel parent) {
         if (this.visibleRowCount <= 0 || this.lines.isEmpty()) return;
 
-        BitmapFont font = Fonts.MC.getFont(FONT_SIZE);
-        font.getData().setScale(FONT_SCALE);
-        try {
+        float oldPackedColor = batch.getPackedColor();
+        try (TextUtil.FontScope fontScope = TextUtil.useFont(Fonts.MC, FONT_RENDER_SIZE)) {
+            BitmapFont font = fontScope.getFont();
             float x = this.getAbsX();
             float y = this.getAbsY();
             Color textColor = switch (this.message.getType()) {
@@ -122,7 +120,6 @@ public class ChatMessageWidget extends UIComponent {
                 case ERROR -> ERROR_TEXT_COLOR;
                 default -> Color.WHITE;
             };
-            font.setColor(textColor);
             //从可见窗口最下面一行向上画；行下标越大越靠下。
             for (int i = this.firstVisibleRow; i < this.firstVisibleRow + this.visibleRowCount; i++) {
                 int distanceFromBottom = this.firstVisibleRow + this.visibleRowCount - 1 - i;
@@ -135,12 +132,10 @@ public class ChatMessageWidget extends UIComponent {
                 font.setColor(textColor);
                 //直接用字体绘制，避免把玩家输入里的&&x误当成颜色控制标记。
                 font.draw(batch, line.text, x + TEXT_PADDING_X,
-                    rowBottom + this.rowHeight - TEXT_PADDING_Y - this.ascent);
+                    fontScope.baselineFromTop(rowBottom + this.rowHeight - TEXT_PADDING_Y));
             }
         } finally {
-            font.getData().setScale(1f);
-            font.setColor(Color.WHITE);
-            batch.setColor(Color.WHITE);
+            batch.setPackedColor(oldPackedColor);
         }
     }
 

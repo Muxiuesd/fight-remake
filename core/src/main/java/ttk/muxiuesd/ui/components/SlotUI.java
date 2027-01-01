@@ -11,6 +11,7 @@ import ttk.muxiuesd.interfaces.render.world.item.ItemRenderer;
 import ttk.muxiuesd.registrant.ItemRendererRegistry;
 import ttk.muxiuesd.resource.Resource;
 import ttk.muxiuesd.ui.text.TextUI;
+import ttk.muxiuesd.util.TextUtil;
 import ttk.muxiuesd.world.item.ItemStack;
 import ttk.muxiuesd.world.item.abs.Item;
 
@@ -38,6 +39,8 @@ public class SlotUI extends UIComponent {
             Fight.UITexturePath("slot_highlight.png")
         );
         this.ammountTextUI = new TextUI();
+        //保留数量标签原有的 7 像素显示大小；字体仍使用共享的固定栅格，不按字号另生成字体。
+        this.ammountTextUI.setRenderSize(7f);
         this.ammountTextUI.setPosition(x, y);
     }
 
@@ -94,8 +97,14 @@ public class SlotUI extends UIComponent {
      * 绘制数量字体，会绘制在槽位UI的右下角
      * */
     public void drawAmount (Batch batch, UIPanel parent, float renderX, float renderY, int amount) {
+        //TextUI 的 getY 是文字顶边；数量标签原本用 renderY + 1 + 7 作为基线，
+        //这里换算回相同基线，避免迁移到顶边锚点后整体下移。
+        float topY;
+        try (TextUtil.FontScope font = TextUtil.useFont(this.ammountTextUI.getFontHolder(), this.ammountTextUI.getRenderSize())) {
+            topY = renderY + 1f + this.ammountTextUI.getRenderSize() + font.getAscent();
+        }
         this.ammountTextUI
-            .setPosition(renderX + getWidth() - this.ammountTextUI.getRenderWidth(), renderY + 1f)
+            .setPosition(renderX + getWidth() - this.ammountTextUI.getRenderWidth(), topY)
             .setText(String.valueOf(amount))
             .draw(batch, parent);
     }

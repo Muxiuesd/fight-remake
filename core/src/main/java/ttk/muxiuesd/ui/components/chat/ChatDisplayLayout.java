@@ -1,7 +1,7 @@
 package ttk.muxiuesd.ui.components.chat;
 
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import ttk.muxiuesd.registry.Fonts;
+import ttk.muxiuesd.util.TextUtil;
 
 /**
  * 聊天消息栏与命令提示层共用的显示区域和行数预算。
@@ -16,8 +16,7 @@ public final class ChatDisplayLayout {
     public static final float BOTTOM_OFFSET = 34f;
     /** 窗口顶边到GUI视口顶边的距离。 */
     public static final float TOP_MARGIN = 4f;
-    public static final int FONT_SIZE = ChatMessageWidget.FONT_SIZE;
-    public static final float FONT_SCALE = ChatMessageWidget.FONT_SCALE;
+    public static final float FONT_RENDER_SIZE = ChatMessageWidget.FONT_RENDER_SIZE;
     public static final float TEXT_PADDING_Y = ChatMessageWidget.TEXT_PADDING_Y;
     public static final float ROW_SPACING = ChatMessageWidget.ROW_SPACING;
 
@@ -79,12 +78,8 @@ public final class ChatDisplayLayout {
 
     /** 量取缩放后聊天字体的行高；使用后恢复字体原有缩放，供两个聊天显示组件共享。 */
     public static float measureLineHeight () {
-        BitmapFont font = Fonts.MC.getFont(FONT_SIZE);
-        font.getData().setScale(FONT_SCALE);
-        try {
+        try (TextUtil.FontScope font = TextUtil.useFont(Fonts.MC, FONT_RENDER_SIZE)) {
             return font.getLineHeight();
-        } finally {
-            font.getData().setScale(1f);
         }
     }
 }
