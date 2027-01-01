@@ -101,6 +101,26 @@ public class UIList extends UIPanel {
         this.calculateItemsPos();
     }
 
+    @Override
+    public boolean click (GridPoint2 interactPos, int button) {
+        boolean result = super.click(interactPos, button);
+        //按下的这一帧就应用滑块位置，绘制背景、文字与滑块不能相差一帧。
+        this.calculateItemsPos();
+        return result;
+    }
+
+    @Override
+    public void mouseDrag (float mouseX, float mouseY) {
+        UIScrollBar scrollBar = this.getScrollbar();
+        if (scrollBar.isDragging()) {
+            //指针已捕获给滑块：不再依赖每帧重建的 hover，也不向其他子组件广播拖动。
+            scrollBar.mouseDrag(mouseX - scrollBar.getX(), mouseY - scrollBar.getY());
+            this.calculateItemsPos();
+            return;
+        }
+        super.mouseDrag(mouseX, mouseY);
+    }
+
     /**
      * 计算列表里的项目在列表面板里的相对坐标
      * */

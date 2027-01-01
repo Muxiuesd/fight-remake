@@ -1,5 +1,7 @@
 package game.muxiuesd.bedrockcore.app.ui.components;
 
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.math.GridPoint2;
@@ -36,6 +38,9 @@ public class UIScrollBar extends UIComponent {
     private NinePatch sliderPatch;      //滑块
     private float sliderX, sliderY, sliderWidth, sliderHeight;  //滑块的坐标（相当对于滚动条的坐标）和宽高
     private boolean sliderVisible = true, sliderWayVisible = true;
+    //只有按在滑块上才开始拖拽；记录按下点相对滑块起点的偏移，松手前持续捕获指针。
+    private boolean dragging;
+    private float grabOffset;
 
     /**
      * 默认的滚动条构造方法
@@ -157,11 +162,12 @@ public class UIScrollBar extends UIComponent {
      * */
     @Override
     public void mouseDrag (float mouseX, float mouseY) {
+        if (!this.dragging) return;
         float sl = this.getSliderWidth();
         float sh = this.getSliderHeight();
         switch (this.getType()) {
             case VERTICAL: {
-                float nextY = mouseY - sh / 2;
+                float nextY = mouseY - this.grabOffset;
                 if (nextY < 0f) {
                     this.setSliderY(0f);
                 }else if (nextY + sh > getHeight()) {
@@ -172,7 +178,7 @@ public class UIScrollBar extends UIComponent {
                 break;
             }
             case HORIZONTAL: {
-                float nextX = mouseX - sl / 2;
+                float nextX = mouseX - this.grabOffset;
                 if (nextX < 0f) {
                     this.setSliderX(0f);
                 }else if (nextX + sl > getWidth()) {
@@ -185,6 +191,47 @@ public class UIScrollBar extends UIComponent {
         }
 
         //System.out.println(this.getSliderPathwayPos());
+    }
+
+    /** 按在滑块上时开始捕获指针，并按交互网格坐标换算回滚动条本地坐标。 */
+    @Override
+    public boolean click (GridPoint2 interactPos, int button) {
+        if (button != Input.Buttons.LEFT || !this.isSliderVisible()) {
+            this.dragging = false;
+            return false;
+        }
+        float localX = this.gridToLocal(interactPos.x, this.getWidth(), this.getInteractGridSize().x);
+        float localY = this.gridToLocal(interactPos.y, this.getHeight(), this.getInteractGridSize().y);
+        boolean onSlider = localX >= this.getSliderX()
+            && localX < this.getSliderX() + this.getSliderWidth()
+            && localY >= this.getSliderY()
+            && localY < this.getSliderY() + this.getSliderHeight();
+        this.dragging = onSlider;
+        if (this.dragging) {
+            this.grabOffset = this.getType() == Type.VERTICAL
+                ? localY - this.getSliderY()
+                : localX - this.getSliderX();
+        }
+        //保持原先的语义：滚动条消费左键，避免点击穿透到列表项。
+        return false;
+    }
+
+    private static float gridToLocal (int gridCoordinate, float size, int gridSize) {
+        if (gridSize <= 0) return gridCoordinate;
+        return gridCoordinate * size / gridSize;
+    }
+
+    @Override
+    public void update (float delta) {
+        super.update(delta);
+        if (this.dragging && !Gdx.input.isButtonPressed(Input.Buttons.LEFT)) {
+            this.dragging = false;
+        }
+    }
+
+    /** 是否正由本次滑块按压捕获指针；拖拽期间不能因指针离开滑块或轨道而中断。 */
+    public boolean isDragging () {
+        return this.dragging;
     }
 
     @Override

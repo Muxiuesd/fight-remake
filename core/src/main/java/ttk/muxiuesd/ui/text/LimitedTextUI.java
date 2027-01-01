@@ -76,8 +76,8 @@ public class LimitedTextUI extends TextUI {
             font.getData().setScale(this.fontScale);
             font.setColor(Color.WHITE);
             batch.setColor(Color.WHITE);
-            //getY() 是这一行文字的顶边；字体绘制参数 y 是基线，按行高和字体度量换算到基线。
-            font.draw(batch, visibleText, this.getX(), this.getY() + font.getLineHeight() - font.getAscent());
+            //getY() 是这一行文字的顶边；字体绘制参数 y 是基线，偏移缩放后的上伸高度。
+            font.draw(batch, visibleText, this.getX(), this.getY() - font.getAscent() * this.fontScale);
         } finally {
             batch.setPackedColor(oldBatchColor);
             font.setColor(oldR, oldG, oldB, oldA);
@@ -236,4 +236,3 @@ public class LimitedTextUI extends TextUI {
         return this;
     }
 }
-

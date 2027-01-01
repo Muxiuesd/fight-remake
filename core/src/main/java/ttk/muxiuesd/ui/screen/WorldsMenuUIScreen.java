@@ -13,7 +13,6 @@ import ttk.muxiuesd.ui.abs.FightUIScreen;
 import ttk.muxiuesd.ui.components.CreateNewWorldButtonUI;
 import ttk.muxiuesd.ui.components.SavesListUI;
 import ttk.muxiuesd.ui.components.WorldSaveButtonUI;
-import ttk.muxiuesd.util.Util;
 import ttk.muxiuesd.world.WorldInfo;
 
 
@@ -24,6 +23,9 @@ import ttk.muxiuesd.world.WorldInfo;
  * */
 public class WorldsMenuUIScreen extends FightUIScreen {
     public static final String TAG = WorldsMenuUIScreen.class.getName();
+    public static final float SAVES_LIST_WIDTH = 200f;
+    public static final float SAVES_LIST_HEIGHT = WorldSaveButtonUI.ROW_HEIGHT * 6f + 5f;
+    public static final float CREATE_BUTTON_GAP = 16f;
     //存档的UI列表面板
     private SavesListUI savesList;
     private CreateNewWorldButtonUI createNewWorldButton;
@@ -35,7 +37,7 @@ public class WorldsMenuUIScreen extends FightUIScreen {
 
     public WorldsMenuUIScreen() {
         this.savesList = new SavesListUI();
-        this.savesList.setSize(150f, 190f);
+        this.savesList.setSize(SAVES_LIST_WIDTH, SAVES_LIST_HEIGHT);
         this.savesList.setPosition(
             - this.savesList.getWidth() / 2f,
             - this.savesList.getHeight() / 2f
@@ -44,7 +46,7 @@ public class WorldsMenuUIScreen extends FightUIScreen {
         this.createNewWorldButton = new CreateNewWorldButtonUI(CreateNewWorldButtonClickEvent);
         this.createNewWorldButton.setPosition(
             - this.createNewWorldButton.getWidth() / 2f,
-            this.savesList.getY() - this.createNewWorldButton.getHeight()
+            this.savesList.getY() - CREATE_BUTTON_GAP - this.createNewWorldButton.getHeight()
         );
 
         addComponent(this.savesList);

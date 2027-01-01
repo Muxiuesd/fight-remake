@@ -97,23 +97,17 @@ public class WorldSaveButtonUI extends UIButtonListItem implements UIButton.Clic
     private void layoutTexts (float itemX, float itemY) {
         float textWidth = Math.max(0f, this.getWidth() - TEXT_PADDING_X * 2f);
         BitmapFont font = Fonts.MC.getFont(FontHolder.FONT_SIZE);
-        float oldScaleX = font.getScaleX();
-        float oldScaleY = font.getScaleY();
-        float lineHeight;
-        font.getData().setScale(this.nameText.getFontScale());
-        try {
-            //每行以字体的行高为排版框，两行之间再留出明确间隔。
-            lineHeight = font.getLineHeight();
-        } finally {
-            font.getData().setScale(oldScaleX, oldScaleY);
-        }
+        //字体度量是不随 setScale 改变的原始值，排版时显式乘上实际字体缩放。
+        float fontScale = this.nameText.getFontScale();
+        float lineHeight = font.getLineHeight() * fontScale;
 
         float lineStep = lineHeight + LINE_GAP;
         float textBlockHeight = lineHeight * 2f + LINE_GAP;
         float topPadding = Math.max(TEXT_PADDING_Y, (this.getHeight() - textBlockHeight) / 2f);
-        float nameTop = itemY + topPadding;
+        //itemY 是条目底边，而有限文本的 getY 是行顶边。世界名在上，种子在下。
+        float nameTop = itemY + this.getHeight() - topPadding;
         this.nameText.setMaxWidth(textWidth).setPosition(itemX + TEXT_PADDING_X, nameTop);
-        this.seedText.setMaxWidth(textWidth).setPosition(itemX + TEXT_PADDING_X, nameTop + lineStep);
+        this.seedText.setMaxWidth(textWidth).setPosition(itemX + TEXT_PADDING_X, nameTop - lineStep);
     }
 
     /**尺寸变化时同步交互网格，避免扩大后的条目右侧和下半部分无法命中。*/
