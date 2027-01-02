@@ -3,6 +3,7 @@ package ttk.muxiuesd;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Screen;
 import game.muxiuesd.bedrockcore.app.GameCore;
+import ttk.muxiuesd.config.GameSettings;
 import ttk.muxiuesd.event.EventTypes;
 import ttk.muxiuesd.interfaces.FixedTickable;
 import ttk.muxiuesd.key.InputBinding;
@@ -18,6 +19,7 @@ import ttk.muxiuesd.render.shader.ShaderScheduler;
 import ttk.muxiuesd.render.shader.ShadersReg;
 import ttk.muxiuesd.screen.CreateNewWorldScreen;
 import ttk.muxiuesd.screen.MainGameScreen;
+import ttk.muxiuesd.screen.SettingsScreen;
 import ttk.muxiuesd.screen.StartMenuScreen;
 import ttk.muxiuesd.screen.WorldsMenuScreen;
 import ttk.muxiuesd.system.game.GUISystem;
@@ -47,6 +49,7 @@ public class FightCore extends GameCore {
     public StartMenuScreen startMenuScreen;
     public WorldsMenuScreen worldsMenuScreen;
     public CreateNewWorldScreen createNewWorldScreen;
+    public SettingsScreen settingsScreen;
     public MainGameScreen mainGameScreen;
 
     public GUIRenderProcessor guiRenderProcessor;
@@ -74,6 +77,7 @@ public class FightCore extends GameCore {
         this.startMenuScreen = new StartMenuScreen();
         this.worldsMenuScreen = new WorldsMenuScreen();
         this.createNewWorldScreen = new CreateNewWorldScreen();
+        this.settingsScreen = new SettingsScreen();
         this.mainGameScreen = new MainGameScreen();
 
         GameSystemManager.getInstance()
@@ -92,6 +96,7 @@ public class FightCore extends GameCore {
         /// 以下是整个游戏核心加载初始化的东西
         Fonts.init();
         FI18N.init();
+        GameSettings.getInstance().load();
         EventTypes.init();
 
         //初始化着色器调度器

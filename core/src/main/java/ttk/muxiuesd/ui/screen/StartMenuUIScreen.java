@@ -39,6 +39,7 @@ public class StartMenuUIScreen extends FightUIScreen {
         this.settingsButton = new FightUITextButton(
             Text.ofText(Fight.ID("button_game_settings")),
             (button, interactPos) -> {
+                FightCore.getInstance().setScreen(FightCore.getInstance().settingsScreen);
                 return false;
             }
         );
