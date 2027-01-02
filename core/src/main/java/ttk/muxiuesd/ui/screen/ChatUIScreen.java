@@ -68,7 +68,7 @@ public class ChatUIScreen extends FightUIScreen {
     @Override
     public void show () {
         this.clearRequestState();
-        this.inputTextField.setTipText(Text.ofText(Fight.ID("chat_input_tip")).getString());
+        this.inputTextField.setTipText(Text.ofText(Fight.ID("chat_input_tip")));
         //调用方在切屏前已放入本次的初始文本；此时 shown 仍为 false，首次布局不会先挂出聊天历史。
         super.show();
         this.shown = true;

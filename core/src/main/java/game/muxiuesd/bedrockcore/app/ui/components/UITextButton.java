@@ -57,9 +57,11 @@ public class UITextButton extends UIButton {
         if (this.text != null) {
             try (TextUtil.FontScope font = TextUtil.useFont(this.getFontHolder(), this.getFontRenderSize())) {
                 //让文本在按钮中央渲染
-                float renderWidth = font.measureColored(this.getText().getString());
+                //一次绘制只解析一次，动态参数不会在测宽和绘制时得到不同值。
+                String label = this.getText().getString();
+                float renderWidth = font.measureColored(label);
                 float renderX = x + (getWidth() - renderWidth) / 2;
-                font.drawColored(batch, this.getText().getString(), renderX,
+                font.drawColored(batch, label, renderX,
                     y + this.getFontRenderSize() + DEFAULT_EDGE, com.badlogic.gdx.graphics.Color.WHITE);
             }
         }

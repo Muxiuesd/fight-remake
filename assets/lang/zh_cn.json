@@ -6,6 +6,15 @@
   "text.fight:button_exit_game":     "退出游戏",
   "text.fight:button_create_new_world":     "新建世界",
 
+  "text.fight:game_mode_survival": "生存模式",
+  "text.fight:game_mode_creative": "创造模式",
+
+  "text.fight:create_new_world_name_tip": "请输入世界名称（50字符以内）",
+  "text.fight:create_new_world_seed_tip": "请输入世界种子（50字符以内）",
+  "text.fight:create_new_world_name_empty": "别让名称空白！",
+  "text.fight:create_new_world_name_used": "该名称已被使用，请更换名称！",
+  "text.fight:world_save_seed": "种子：{0}",
+
   "text.fight:info_entry_game_name":      "Fight:战斗爽！",
   "text.fight:info_entry_fps":            "当前帧率: {0} fps",
   "text.fight:info_entry_memory":         "已使用: {0} MB / 分配: {1} MB",
@@ -13,6 +22,19 @@
   "text.fight:info_entry_biome":          "当前群系：{0}",
 
   "text.fight:chat_input_tip":  "聊天消息，Enter 发送，Esc 取消",
+  "text.fight:text_field_default_tip": "请输入文本",
+
+  "text.fight:chat_command_hints_unknown_command": "未找到命令，请检查命令名；可输入 /help 查看可用命令",
+  "text.fight:chat_command_hints_root_title_plain": "命令候选  ↑↓ 选择  Tab 确认  Enter 执行",
+  "text.fight:chat_command_hints_root_title": "命令候选 {0}/{1}  ↑↓ 选择  Tab 确认  Enter 执行",
+  "text.fight:chat_command_hints_root_no_matches": "没有匹配的命令，可继续输入；Enter 会提交当前文本",
+  "text.fight:chat_command_hints_excess_arguments": "参数过多：该命令只接受 {0} 个参数",
+  "text.fight:chat_command_hints_enter_to_run": "按 Enter 执行当前命令",
+  "text.fight:chat_command_hints_current_parameter": "当前参数 {0}：{1}",
+  "text.fight:chat_command_hints_no_matching_suggestions": "没有匹配的候选项，可继续输入或按 Enter 提交",
+  "text.fight:chat_command_hints_direct_input": "此参数可直接输入，按 Enter 执行",
+  "text.fight:chat_command_hints_suggestions_title": "候选 {0}/{1}  ↑↓ 选择  Tab 确认",
+  "text.fight:chat_command_hints_usage": "用法：",
 
   "text.fight:weapon_use_span":     "&&a攻击间隔：{0}",
   "text.fight:weapon_damage":       "&&a武器伤害：{0}",

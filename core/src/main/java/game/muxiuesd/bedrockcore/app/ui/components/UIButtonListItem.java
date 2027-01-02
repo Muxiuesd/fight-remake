@@ -40,9 +40,10 @@ public class UIButtonListItem extends FightUITextButton implements UIListItem {
         if (getText() != null) {
             try (TextUtil.FontScope font = TextUtil.useFont(this.getFontHolder(), this.getFontRenderSize())) {
                 //让文本在按钮中央渲染
-                float renderWidth = font.measureColored(this.getText().getString());
+                String label = this.getText().getString();
+                float renderWidth = font.measureColored(label);
                 float renderX = x + (getWidth() - renderWidth) / 2;
-                font.drawColored(batch, this.getText().getString(), renderX,
+                font.drawColored(batch, label, renderX,
                     y + this.getFontRenderSize() + DEFAULT_EDGE, com.badlogic.gdx.graphics.Color.WHITE);
             }
         }

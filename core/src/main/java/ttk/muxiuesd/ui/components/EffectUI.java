@@ -37,6 +37,9 @@ public class EffectUI extends UIComponent {
     private StatusEffect.Data statusEffectData;
     private Text effectText;
     private Text effectDurationText = Text.ofText(Fight.ID("effect_duration"));
+    // 每次 update 解析一次；同帧的尺寸测量与绘制使用同一份快照。
+    private String displayEffectText = "";
+    private String displayDurationText = "";
 
 
     public EffectUI () {
@@ -61,6 +64,8 @@ public class EffectUI extends UIComponent {
         //更新状态的持续时间文本以及状态等级
         this.getEffectDurationText().set(0, (int)this.getEffectData().getDuration());
         this.getEffectText().set(0, this.getEffectData().getLevel());
+        this.displayEffectText = this.effectText == null ? "" : this.effectText.getString();
+        this.displayDurationText = this.effectDurationText.getString();
 
         //计算背景的总宽度和高度
         int renderWidth = this.background.getTexture().getWidth() + LEFT + RIGHT;
@@ -68,9 +73,9 @@ public class EffectUI extends UIComponent {
 
         if (this.effectText != null) {
             float effectTextWidth = TextUtil.getTextRenderWidth(
-                this.getFontHolder(), FONT_RENDER_SIZE, this.effectText.getString());
+                this.getFontHolder(), FONT_RENDER_SIZE, this.displayEffectText);
             float effectDurationTextWidth = TextUtil.getTextRenderWidth(
-                this.getFontHolder(), FONT_RENDER_SIZE, this.effectDurationText.getString());
+                this.getFontHolder(), FONT_RENDER_SIZE, this.displayDurationText);
 
             renderWidth += (int) Math.max(effectTextWidth, effectDurationTextWidth);
         }
@@ -105,13 +110,13 @@ public class EffectUI extends UIComponent {
 
         try (TextUtil.FontScope font = TextUtil.useFont(this.getFontHolder(), FONT_RENDER_SIZE)) {
             //绘制状态效果名称
-            font.drawColored(batch, this.getEffectText().getString(),
+            font.drawColored(batch, this.displayEffectText,
                 textRenderX + ICON_WIDTH,
                 textRenderY + FONT_RENDER_SIZE * 2
             );
 
             //绘制剩余时间
-            font.drawColored(batch, this.getEffectDurationText().getString(),
+            font.drawColored(batch, this.displayDurationText,
                 textRenderX + ICON_WIDTH,
                 textRenderY + FONT_RENDER_SIZE - 2
             );

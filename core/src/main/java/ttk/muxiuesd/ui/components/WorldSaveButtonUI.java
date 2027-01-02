@@ -9,6 +9,7 @@ import ttk.muxiuesd.Fight;
 import ttk.muxiuesd.FightCore;
 import ttk.muxiuesd.registry.Fonts;
 import ttk.muxiuesd.ui.text.LimitedTextUI;
+import ttk.muxiuesd.ui.text.Text;
 import ttk.muxiuesd.util.TextUtil;
 
 /**
@@ -23,8 +24,6 @@ public class WorldSaveButtonUI extends UIButtonListItem implements UIButton.Clic
     public static final float TEXT_PADDING_Y = 4f;
     public static final float LINE_GAP = 1f;
     public static final int NAME_MAX_CHARACTERS = 16;
-    public static final int SEED_MAX_CHARACTERS = 24;
-    public static final String SEED_PREFIX = "种子：";
 
     private final String worldName;
     private final long worldSeed;
@@ -37,8 +36,10 @@ public class WorldSaveButtonUI extends UIButtonListItem implements UIButton.Clic
         this.worldName = worldName;
         this.worldSeed = worldSeed;
 
-        this.nameText = new LimitedTextUI(Fonts.MC, worldName, Fonts.MC_RENDER_SIZE, NAME_MAX_CHARACTERS);
-        this.seedText = new LimitedTextUI(Fonts.MC, SEED_PREFIX + worldSeed, Fonts.MC_RENDER_SIZE, SEED_MAX_CHARACTERS);
+        this.nameText = new LimitedTextUI(Fonts.MC, Text.literal(worldName), Fonts.MC_RENDER_SIZE, NAME_MAX_CHARACTERS);
+        //种子行的标签随当前语言变化；只限制像素宽度，不再用固定字符上限裁掉较长的标签。
+        this.seedText = new LimitedTextUI(Fonts.MC,
+            Text.ofText(Fight.ID("world_save_seed")).set(0, worldSeed), Fonts.MC_RENDER_SIZE, Integer.MAX_VALUE);
 
         this.setSize(this.getWidth(), ROW_HEIGHT);
         this.setClickEvent(this);

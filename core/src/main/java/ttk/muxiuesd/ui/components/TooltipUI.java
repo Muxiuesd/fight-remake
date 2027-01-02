@@ -125,16 +125,19 @@ public class TooltipUI extends UIComponent {
         float renderWidth = LEFT + RIGHT;
         float renderHeight = TOP + BOTTOM;
         Array<Text> textArray = itemStack.getTooltips();
+        String[] resolvedTexts = new String[textArray.size];
         if (textArray.size > 0) {
             renderHeight += (FONT_RENDER_SIZE + 3) * textArray.size;
 
             float maxLength = 0;
-            //查找最大
-            for (Text text : textArray) {
+            //每帧只解析一次：宽度和绘制使用同一组文本快照。
+            for (int index = 0; index < textArray.size; index++) {
+                String text = textArray.get(index).getString();
+                resolvedTexts[index] = text;
                 maxLength = Math.max(
                     maxLength,
                     TextUtil.getTextRenderWidth(
-                        this.getFontHolder(), FONT_RENDER_SIZE, text.getString()
+                        this.getFontHolder(), FONT_RENDER_SIZE, text
                     )
                 );
             }
@@ -157,9 +160,9 @@ public class TooltipUI extends UIComponent {
             .draw(batch, renderX + 1, renderY + 1, renderWidth - 2, renderHeight - 2);
 
         //绘制词条文本
-        this.drawTooltipsText(batch,
+        this.drawTooltipsLines(batch,
             new Vector2(renderX, renderY + renderHeight),
-            textArray);
+            resolvedTexts);
     }
 
     /**
@@ -210,17 +213,24 @@ public class TooltipUI extends UIComponent {
      * */
     public void drawTooltipsText (Batch batch, Vector2 position,
                                   Array<Text> textArray) {
+        String[] resolvedTexts = new String[textArray.size];
+        for (int index = 0; index < textArray.size; index++) {
+            resolvedTexts[index] = textArray.get(index).getString();
+        }
+        this.drawTooltipsLines(batch, position, resolvedTexts);
+    }
+
+    private void drawTooltipsLines (Batch batch, Vector2 position, String[] textLines) {
         //边界计算
         int leftEdge = LEFT * 2;
         int topEdge = TOP * 2;
 
         float renderX = position.x + leftEdge;
         try (TextUtil.FontScope font = TextUtil.useFont(this.getFontHolder(), FONT_RENDER_SIZE)) {
-            for (int index = 0; index < textArray.size; index++) {
+            for (int index = 0; index < textLines.length; index++) {
                 float renderBaseline = position.y - topEdge - index * (FONT_RENDER_SIZE + 2);
 
-                Text text = textArray.get(index);
-                font.drawColored(batch, text.getString(), renderX, renderBaseline, com.badlogic.gdx.graphics.Color.WHITE);
+                font.drawColored(batch, textLines[index], renderX, renderBaseline, com.badlogic.gdx.graphics.Color.WHITE);
             }
         }
     }

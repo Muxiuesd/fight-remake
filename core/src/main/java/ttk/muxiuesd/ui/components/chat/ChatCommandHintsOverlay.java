@@ -2,16 +2,16 @@ package ttk.muxiuesd.ui.components.chat;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.math.GridPoint2;
 import game.muxiuesd.bedrockcore.app.ui.abs.UIComponent;
 import game.muxiuesd.bedrockcore.app.ui.components.UIPanel;
+import ttk.muxiuesd.Fight;
 import ttk.muxiuesd.command.CommandAssistant;
 import ttk.muxiuesd.command.CommandParameter;
 import ttk.muxiuesd.command.CommandSuggestion;
 import ttk.muxiuesd.command.RegisteredCommand;
 import ttk.muxiuesd.registry.Fonts;
+import ttk.muxiuesd.ui.text.Text;
 import ttk.muxiuesd.util.TextUtil;
 import ttk.muxiuesd.util.Util;
 
@@ -42,7 +42,6 @@ public final class ChatCommandHintsOverlay extends UIComponent {
     private static final Color WARNING_COLOR = new Color(1f, 0.55f, 0.45f, 1f);
 
     private final CommandAssistant assistant;
-    private final GlyphLayout measureLayout = new GlyphLayout();
     private int totalRows;
     private int visibleSuggestionCount;
     private int maximumRowBudget;
@@ -143,8 +142,7 @@ public final class ChatCommandHintsOverlay extends UIComponent {
         if (!this.assistant.isCommandContext() || this.totalRows <= 0) return;
 
         float oldPackedColor = batch.getPackedColor();
-        try (TextUtil.FontScope fontScope = TextUtil.useFont(Fonts.MC, FONT_RENDER_SIZE)) {
-            BitmapFont font = fontScope.getFont();
+        try (TextUtil.FontScope font = TextUtil.useFont(Fonts.MC, FONT_RENDER_SIZE)) {
             float x = this.getAbsX();
             float y = this.getAbsY();
             float width = this.getWidth();
@@ -160,7 +158,7 @@ public final class ChatCommandHintsOverlay extends UIComponent {
             } else if (this.assistant.isUnknownCommand()) {
                 this.drawLeftText(batch, font, x + PADDING_X, width - PADDING_X * 2f,
                     this.getBaseline(font, rowTop, rowHeight),
-                    "未找到命令，请检查命令名；可输入 /help 查看可用命令", WARNING_COLOR);
+                    Text.ofText(Fight.ID("chat_command_hints_unknown_command")).getString(), WARNING_COLOR);
             } else {
                 this.drawCommandRows(batch, font, x, width, rowTop, rowHeight, rowStep);
             }
@@ -169,12 +167,17 @@ public final class ChatCommandHintsOverlay extends UIComponent {
         }
     }
 
-    private void drawRootRows (Batch batch, BitmapFont font, float x, float width,
+    private void drawRootRows (Batch batch, TextUtil.FontScope font, float x, float width,
                                float rowTop, float rowHeight, float rowStep) {
         List<CommandSuggestion> suggestions = this.assistant.getSuggestions();
-        String title = suggestions.isEmpty()
-            ? "命令候选  ↑↓ 选择  Tab 确认  Enter 执行"
-            : "命令候选 " + (this.assistant.getSelectedIndex() + 1) + "/" + suggestions.size() + "  ↑↓ 选择  Tab 确认  Enter 执行";
+        String title;
+        if (suggestions.isEmpty()) {
+            title = Text.ofText(Fight.ID("chat_command_hints_root_title_plain")).getString();
+        } else {
+            title = Text.ofText(Fight.ID("chat_command_hints_root_title"))
+                .set(0, this.assistant.getSelectedIndex() + 1)
+                .set(1, suggestions.size()).getString();
+        }
         this.drawLeftText(batch, font, x + PADDING_X, width - PADDING_X * 2f,
             this.getBaseline(font, rowTop, rowHeight), title, TITLE_COLOR);
 
@@ -182,7 +185,7 @@ public final class ChatCommandHintsOverlay extends UIComponent {
         if (suggestions.isEmpty()) {
             this.drawLeftText(batch, font, x + PADDING_X, width - PADDING_X * 2f,
                 this.getBaseline(font, rowTop, rowHeight),
-                "没有匹配的命令，可继续输入；Enter 会提交当前文本", DESCRIPTION_COLOR);
+                Text.ofText(Fight.ID("chat_command_hints_root_no_matches")).getString(), DESCRIPTION_COLOR);
             return;
         }
 
@@ -194,7 +197,7 @@ public final class ChatCommandHintsOverlay extends UIComponent {
         }
     }
 
-    private void drawCommandRows (Batch batch, BitmapFont font, float x, float width,
+    private void drawCommandRows (Batch batch, TextUtil.FontScope font, float x, float width,
                                   float rowTop, float rowHeight, float rowStep) {
         RegisteredCommand command = this.assistant.getRegisteredCommand();
         if (command == null) return;
@@ -204,34 +207,38 @@ public final class ChatCommandHintsOverlay extends UIComponent {
         if (this.assistant.isExcessArguments()) {
             this.drawLeftText(batch, font, x + PADDING_X, width - PADDING_X * 2f,
                 this.getBaseline(font, rowTop, rowHeight),
-                "参数过多：该命令只接受 " + command.getParameters().size() + " 个参数", WARNING_COLOR);
+                Text.ofText(Fight.ID("chat_command_hints_excess_arguments"))
+                    .set(0, command.getParameters().size()).getString(), WARNING_COLOR);
             return;
         }
 
         CommandParameter parameter = this.assistant.getCurrentParameter();
         if (parameter == null) {
             this.drawLeftText(batch, font, x + PADDING_X, width - PADDING_X * 2f,
-                this.getBaseline(font, rowTop, rowHeight), "按 Enter 执行当前命令", DESCRIPTION_COLOR);
+                this.getBaseline(font, rowTop, rowHeight),
+                Text.ofText(Fight.ID("chat_command_hints_enter_to_run")).getString(), DESCRIPTION_COLOR);
             return;
         }
 
         this.drawLeftText(batch, font, x + PADDING_X, width - PADDING_X * 2f,
             this.getBaseline(font, rowTop, rowHeight),
-            "当前参数 " + parameter.getDisplayText() + "：" + parameter.getDescription(), DESCRIPTION_COLOR);
+            Text.ofText(Fight.ID("chat_command_hints_current_parameter"))
+                .set(0, parameter.getDisplayText()).set(1, parameter.getDescription()).getString(), DESCRIPTION_COLOR);
         rowTop -= rowStep;
 
         List<CommandSuggestion> suggestions = this.assistant.getSuggestions();
         if (suggestions.isEmpty()) {
-            String message = parameter.hasSuggestionSource()
-                ? "没有匹配的候选项，可继续输入或按 Enter 提交"
-                : "此参数可直接输入，按 Enter 执行";
+            String message = Text.ofText(Fight.ID(parameter.hasSuggestionSource()
+                ? "chat_command_hints_no_matching_suggestions"
+                : "chat_command_hints_direct_input")).getString();
             this.drawLeftText(batch, font, x + PADDING_X, width - PADDING_X * 2f,
                 this.getBaseline(font, rowTop, rowHeight), message, DESCRIPTION_COLOR);
             return;
         }
 
-        String title = "候选 " + (this.assistant.getSelectedIndex() + 1) + "/" + suggestions.size()
-            + "  ↑↓ 选择  Tab 确认";
+        String title = Text.ofText(Fight.ID("chat_command_hints_suggestions_title"))
+            .set(0, this.assistant.getSelectedIndex() + 1)
+            .set(1, suggestions.size()).getString();
         this.drawLeftText(batch, font, x + PADDING_X, width - PADDING_X * 2f,
             this.getBaseline(font, rowTop, rowHeight), title, TITLE_COLOR);
         rowTop -= rowStep;
@@ -248,11 +255,12 @@ public final class ChatCommandHintsOverlay extends UIComponent {
      * 用同一条参数元数据绘制完整用法：已填写、当前和待填写参数使用不同颜色。
      * 括号由 CommandParameter.getDisplayText 直接给出，因此 <必填> / [可选] 始终一致。
      */
-    private void drawUsage (Batch batch, BitmapFont font, float x, float width,
+    private void drawUsage (Batch batch, TextUtil.FontScope font, float x, float width,
                             float rowTop, float rowHeight, RegisteredCommand command) {
         float baseline = this.getBaseline(font, rowTop, rowHeight);
         float cursorX = x + PADDING_X;
-        cursorX += this.drawSegment(batch, font, "用法：", cursorX, baseline, TITLE_COLOR);
+        cursorX += this.drawSegment(batch, font, Text.ofText(Fight.ID("chat_command_hints_usage")).getString(),
+            cursorX, baseline, TITLE_COLOR);
         List<CommandParameter> parameters = command.getParameters();
         for (int i = 0; i < parameters.size(); i++) {
             cursorX += this.drawSegment(batch, font, " ", cursorX, baseline, TITLE_COLOR);
@@ -268,15 +276,13 @@ public final class ChatCommandHintsOverlay extends UIComponent {
         }
     }
 
-    private float drawSegment (Batch batch, BitmapFont font, String text, float x, float baseline, Color color) {
-        this.measureLayout.setText(font, text);
-        float width = this.measureLayout.width;
-        font.setColor(color);
-        font.draw(batch, text, x, baseline);
-        return width;
+    private float drawSegment (Batch batch, TextUtil.FontScope font, String text, float x, float baseline, Color color) {
+        TextUtil.ColoredText shown = TextUtil.parseColored(text, color);
+        font.drawColored(batch, shown, x, baseline);
+        return shown.measure(font);
     }
 
-    private void drawCandidateRow (Batch batch, BitmapFont font, float x, float width,
+    private void drawCandidateRow (Batch batch, TextUtil.FontScope font, float x, float width,
                                    float rowTop, float rowHeight, int index, String value, String description) {
         float baseline = this.getBaseline(font, rowTop, rowHeight);
         if (index == this.assistant.getSelectedIndex()) {
@@ -287,49 +293,42 @@ public final class ChatCommandHintsOverlay extends UIComponent {
 
         float textX = x + PADDING_X + 2f;
         float availableWidth = width - PADDING_X * 2f - 2f;
-        String shownValue = this.fitText(font, value, availableWidth);
-        this.measureLayout.setText(font, shownValue);
-        float valueWidth = this.measureLayout.width;
-        font.setColor(index == this.assistant.getSelectedIndex() ? TITLE_COLOR : NORMAL_COLOR);
-        font.draw(batch, shownValue, textX, baseline);
+        Color valueColor = index == this.assistant.getSelectedIndex() ? TITLE_COLOR : NORMAL_COLOR;
+        TextUtil.ColoredText shownValue = this.fitText(font, value, availableWidth, valueColor);
+        float valueWidth = shownValue.measure(font);
+        font.drawColored(batch, shownValue, textX, baseline);
 
         float descriptionX = textX + valueWidth + DESCRIPTION_GAP;
         float descriptionWidth = textX + availableWidth - descriptionX;
         if (descriptionWidth > 0f && description != null && !description.isEmpty()) {
-            String shownDescription = this.fitText(font, description, descriptionWidth);
-            font.setColor(DESCRIPTION_COLOR);
-            font.draw(batch, shownDescription, descriptionX, baseline);
+            TextUtil.ColoredText shownDescription = this.fitText(font, description, descriptionWidth, DESCRIPTION_COLOR);
+            font.drawColored(batch, shownDescription, descriptionX, baseline);
         }
     }
 
-    private void drawLeftText (Batch batch, BitmapFont font, float x, float maxWidth,
+    private void drawLeftText (Batch batch, TextUtil.FontScope font, float x, float maxWidth,
                                float baseline, String text, Color color) {
-        String shown = this.fitText(font, text, maxWidth);
-        font.setColor(color);
-        font.draw(batch, shown, x, baseline);
+        TextUtil.ColoredText shown = this.fitText(font, text, maxWidth, color);
+        font.drawColored(batch, shown, x, baseline);
     }
 
-    private float getBaseline (BitmapFont font, float rowTop, float rowHeight) {
+    private float getBaseline (TextUtil.FontScope font, float rowTop, float rowHeight) {
         return rowTop - ROW_PADDING_Y - font.getAscent();
     }
 
-    /** 提示文字过长时截断，避免越出提示层；不会改动任何命令或聊天文本。 */
-    private String fitText (BitmapFont font, String text, float maxWidth) {
-        if (text == null || text.isEmpty() || maxWidth <= 0f) return "";
-        this.measureLayout.setText(font, text);
-        if (this.measureLayout.width <= maxWidth) return text;
+    /** 提示文字过长时截断，避免越出提示层；颜色标记零宽，绘制与测宽共用解析后的文本。 */
+    private TextUtil.ColoredText fitText (TextUtil.FontScope font, String text, float maxWidth, Color defaultColor) {
+        if (text == null || text.isEmpty() || maxWidth <= 0f) return TextUtil.ColoredText.EMPTY;
+        TextUtil.ColoredText source = TextUtil.parseColored(text, defaultColor);
+        if (source.measure(font) <= maxWidth) return source;
 
         String ellipsis = "...";
-        this.measureLayout.setText(font, ellipsis);
-        float available = maxWidth - this.measureLayout.width;
-        if (available <= 0f) return "";
-        int end = 0;
-        while (end < text.length()) {
-            int next = end + Character.charCount(text.codePointAt(end));
-            this.measureLayout.setText(font, text.substring(0, next));
-            if (this.measureLayout.width > available) break;
-            end = next;
+        if (font.measureLiteral(ellipsis) > maxWidth) return TextUtil.ColoredText.EMPTY;
+        int bestCount = 0;
+        for (int count = 1; count < source.getCodePointCount(); count++) {
+            float width = source.takeCodePoints(count).withEllipsis(ellipsis, defaultColor).measure(font);
+            if (width <= maxWidth) bestCount = count;
         }
-        return text.substring(0, end) + ellipsis;
+        return source.takeCodePoints(bestCount).withEllipsis(ellipsis, defaultColor);
     }
 }

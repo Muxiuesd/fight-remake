@@ -5,7 +5,11 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import game.muxiuesd.bedrockcore.font.FontHolder;
+import ttk.muxiuesd.ui.text.Text;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -22,6 +26,174 @@ import java.util.Objects;
  */
 public final class TextUtil {
     private static final GlyphLayout MEASURE_LAYOUT = new GlyphLayout();
+
+    /**
+     * 一段实际绘制的文本及其颜色。颜色标记不产生 run，也不占字符位置。
+     * 每个 run 单独绘制与测宽，所以跨颜色边界的字形间距不会与测量结果不一致。
+     */
+    public static final class TextRun {
+        private final String text;
+        private final Color color;
+
+        private TextRun (String text, Color color) {
+            this.text = text;
+            this.color = color == null ? Color.WHITE : color;
+        }
+
+        public String getText () {
+            return this.text;
+        }
+
+        public Color getColor () {
+            return this.color;
+        }
+    }
+
+    /**
+     * 带颜色文本的共享解析结果：渲染层只消费 run，不会再自行扫描颜色标记。
+     * 可见字符按 Unicode 码点计数，代理对不可拆开；颜色标记是零宽 token。
+     */
+    public static final class ColoredText {
+        public static final ColoredText EMPTY = new ColoredText(Collections.emptyList());
+
+        private final List<TextRun> runs;
+        private final String plainText;
+        private final int codePointCount;
+
+        private ColoredText (List<TextRun> runs) {
+            this.runs = runs.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(runs));
+            StringBuilder plain = new StringBuilder();
+            for (TextRun run : this.runs) plain.append(run.text);
+            this.plainText = plain.toString();
+            this.codePointCount = this.plainText.codePointCount(0, this.plainText.length());
+        }
+
+        /** 当前的所有可见文本 run，按绘制顺序排列。 */
+        public List<TextRun> getRuns () {
+            return this.runs;
+        }
+
+        /** 去掉颜色标记后的可见文本。 */
+        public String getPlainText () {
+            return this.plainText;
+        }
+
+        public int getCodePointCount () {
+            return this.codePointCount;
+        }
+
+        public boolean isEmpty () {
+            return this.codePointCount == 0;
+        }
+
+        /** 与逐 run 绘制同样的分段方式测量总宽度。 */
+        public float measure (FontScope font) {
+            float width = 0f;
+            for (TextRun run : this.runs) width += font.measureLiteral(run.text);
+            return width;
+        }
+
+        /** 逐 run 的字形高度取最大值；空文本的高度为 0。 */
+        public float measureHeight (FontScope font) {
+            float height = 0f;
+            for (TextRun run : this.runs) {
+                MEASURE_LAYOUT.setText(font.getFont(), run.text);
+                height = Math.max(height, MEASURE_LAYOUT.height);
+            }
+            return height;
+        }
+
+        /** 逐 run 绘制；调用方负责设置字号作用域、将 batch 颜色置白并在 finally 恢复共享状态。 */
+        public void draw (FontScope font, Batch batch, float x, float baseline) {
+            float currentX = x;
+            for (TextRun run : this.runs) {
+                font.getFont().setColor(run.color);
+                font.getFont().draw(batch, run.text, currentX, baseline);
+                currentX += font.measureLiteral(run.text);
+            }
+        }
+
+        /** 只保留最前面的 count 个可见 Unicode 码点及其已经生效的颜色。 */
+        public ColoredText takeCodePoints (int count) {
+            if (count <= 0 || this.isEmpty()) return EMPTY;
+            if (count >= this.codePointCount) return this;
+            List<TextRun> result = new ArrayList<>();
+            int remaining = count;
+            for (TextRun run : this.runs) {
+                if (remaining <= 0) break;
+                String text = run.text;
+                int end = 0;
+                int taken = 0;
+                while (end < text.length() && taken < remaining) {
+                    end += Character.charCount(text.codePointAt(end));
+                    taken++;
+                }
+                if (end > 0) result.add(new TextRun(text.substring(0, end), run.color));
+                remaining -= taken;
+            }
+            return result.isEmpty() ? EMPTY : new ColoredText(result);
+        }
+
+        /** 追加一个独立的省略号 run；它不继承最后一个颜色标记后的颜色。 */
+        public ColoredText withEllipsis (String ellipsis, Color color) {
+            if (ellipsis == null || ellipsis.isEmpty()) return this;
+            List<TextRun> result = new ArrayList<>(this.runs);
+            result.add(new TextRun(ellipsis, color == null ? Color.WHITE : color));
+            return new ColoredText(result);
+        }
+
+        /** 在末尾追加一段独立着色的文本；调用方自行保证这段文本不含需要再次解析的颜色标记。 */
+        public ColoredText appendRun (String text, Color color) {
+            if (text == null || text.isEmpty()) return this;
+            Color resolvedColor = color == null ? Color.WHITE : color;
+            List<TextRun> result = new ArrayList<>(this.runs);
+            //聊天折行逐码点追加；同色时合并 run，避免一行文字拆成大量单字绘制。
+            if (!result.isEmpty()) {
+                int lastIndex = result.size() - 1;
+                TextRun last = result.get(lastIndex);
+                if (last.getColor().equals(resolvedColor)) {
+                    result.set(lastIndex, new TextRun(last.getText() + text, resolvedColor));
+                    return new ColoredText(result);
+                }
+            }
+            result.add(new TextRun(text, resolvedColor));
+            return new ColoredText(result);
+        }
+    }
+
+    /**
+     * 把原始文本解析为带颜色的 run。合法的 {@code &&x} 是零宽颜色标记，非法标记按字面字符保留。
+     */
+    public static ColoredText parseColored (String text, Color defaultColor) {
+        if (text == null || text.isEmpty()) return ColoredText.EMPTY;
+        Color currentColor = defaultColor == null ? Color.WHITE : defaultColor;
+        List<TextRun> runs = new ArrayList<>();
+        StringBuilder runText = new StringBuilder();
+        int i = 0;
+        while (i < text.length()) {
+            if (i + 2 < text.length() && text.charAt(i) == '&' && text.charAt(i + 1) == '&') {
+                char colorChar = text.charAt(i + 2);
+                Color marked = Text.COLOR_MAP.get(colorChar);
+                if (marked != null) {
+                    if (!runText.isEmpty()) {
+                        runs.add(new TextRun(runText.toString(), currentColor));
+                        runText.setLength(0);
+                    }
+                    currentColor = marked;
+                    i += 3;
+                    continue;
+                }
+            }
+            runText.append(text.charAt(i));
+            i++;
+        }
+        if (!runText.isEmpty()) runs.add(new TextRun(runText.toString(), currentColor));
+        return runs.isEmpty() ? ColoredText.EMPTY : new ColoredText(runs);
+    }
+
+    public static ColoredText parseColored (String text) {
+        return parseColored(text, Color.WHITE);
+    }
 
     private TextUtil () {
     }
@@ -176,14 +348,12 @@ public final class TextUtil {
         /** 带颜色标记文本的显示宽度（标记自身不占宽度）。 */
         public float measureColored (String text) {
             this.ensureOpen();
-            MEASURE_LAYOUT.setText(this.font, getPlainText(text));
-            return MEASURE_LAYOUT.width;
+            return parseColored(text, Color.WHITE).measure(this);
         }
 
         public float measureColoredHeight (String text) {
             this.ensureOpen();
-            MEASURE_LAYOUT.setText(this.font, getPlainText(text));
-            return MEASURE_LAYOUT.height;
+            return parseColored(text, Color.WHITE).measureHeight(this);
         }
 
         /** 用白色作为默认颜色绘制带颜色标记的文本。 */
@@ -194,43 +364,23 @@ public final class TextUtil {
         public void drawColored (Batch batch, String text, float x, float baseline, Color defaultColor) {
             this.ensureOpen();
             if (text == null || text.isEmpty()) return;
-            Color initialColor = defaultColor == null ? Color.WHITE : defaultColor;
-            Color currentColor = initialColor;
+            ColoredText colored = parseColored(text, defaultColor == null ? Color.WHITE : defaultColor);
+            this.drawColored(batch, colored, x, baseline);
+        }
+
+        /** 直接绘制已解析、可能已被截断的 run 模型，不再做第二遍颜色标记解析。 */
+        public void drawColored (Batch batch, ColoredText colored, float x, float baseline) {
+            this.ensureOpen();
+            if (colored == null) return;
+            if (colored.isEmpty()) return;
             float oldR = this.font.getColor().r;
             float oldG = this.font.getColor().g;
             float oldB = this.font.getColor().b;
             float oldA = this.font.getColor().a;
             float oldPackedColor = batch.getPackedColor();
-            float currentX = x;
             try {
                 batch.setColor(Color.WHITE);
-                int i = 0;
-                int length = text.length();
-                while (i < length) {
-                    if (i + 2 < length && text.charAt(i) == '&' && text.charAt(i + 1) == '&') {
-                        char colorChar = text.charAt(i + 2);
-                        if (ttk.muxiuesd.ui.text.Text.COLOR_MAP.containsKey(colorChar)) {
-                            currentColor = ttk.muxiuesd.ui.text.Text.COLOR_MAP.get(colorChar);
-                            i += 3;
-                            continue;
-                        }
-                    }
-                    int start = i;
-                    while (i < length) {
-                        if (i + 2 < length && text.charAt(i) == '&' && text.charAt(i + 1) == '&') {
-                            char colorChar = text.charAt(i + 2);
-                            if (ttk.muxiuesd.ui.text.Text.COLOR_MAP.containsKey(colorChar)) break;
-                        }
-                        i++;
-                    }
-                    if (start < i) {
-                        String segment = text.substring(start, i);
-                        float segmentWidth = this.measureColored(segment);
-                        this.font.setColor(currentColor);
-                        this.font.draw(batch, segment, currentX, baseline);
-                        currentX += segmentWidth;
-                    }
-                }
+                colored.draw(this, batch, x, baseline);
             } finally {
                 this.font.setColor(oldR, oldG, oldB, oldA);
                 batch.setPackedColor(oldPackedColor);
@@ -271,34 +421,6 @@ public final class TextUtil {
      * @return 去掉所有颜色标记后的纯文本，如 "绿色文本红色文本"
      */
     public static String getPlainText (String text) {
-        if (text == null || text.isEmpty()) {
-            return "";
-        }
-
-        StringBuilder result = new StringBuilder();
-        int length = text.length();
-        int i = 0;
-
-        while (i < length) {
-            // 检查是否是颜色标记 "&&x"
-            if (i + 2 < length &&
-                text.charAt(i) == '&' &&
-                text.charAt(i + 1) == '&') {
-
-                char colorChar = text.charAt(i + 2);
-                // 检查是否是有效的颜色字符（在colorMap中）
-                if (ttk.muxiuesd.ui.text.Text.COLOR_MAP.containsKey(colorChar)) {
-                    // 跳过颜色标记 "&&x"（3个字符）
-                    i += 3;
-                    continue;
-                }
-            }
-
-            // 普通字符，添加到结果中
-            result.append(text.charAt(i));
-            i++;
-        }
-
-        return result.toString();
+        return parseColored(text, Color.WHITE).getPlainText();
     }
 }

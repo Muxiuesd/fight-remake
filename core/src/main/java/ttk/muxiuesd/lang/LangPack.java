@@ -49,6 +49,14 @@ public class LangPack {
     }
 
     /**
+     * 查找当前语言包里的原文。缺失与刻意配置的空字符串会被区分开。
+     * @return 命中的文本（可能为空字符串），缺失时为 null
+     */
+    public String findText (String textKey) {
+        return this.getTextsMap().get(textKey);
+    }
+
+    /**
      * 设置文本
      * */
     public void setText (String textKey, String text) {

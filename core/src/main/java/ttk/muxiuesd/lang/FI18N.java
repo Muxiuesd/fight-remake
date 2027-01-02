@@ -15,6 +15,7 @@ public class FI18N {
     }
 
     public static final LangPack ZH_CN = register("zh_cn", "中文");
+    public static final LangPack EN_US = register("en_us", "English");
 
 
     public static LangPack register (String namespace, String name) {
@@ -32,6 +33,7 @@ public class FI18N {
     }
 
     private static LangPack curLang;
+    private static int languageVersion;
 
     /**
      * 当前游戏的语言配置
@@ -41,5 +43,23 @@ public class FI18N {
             curLang = ZH_CN;
         }
         return curLang;
+    }
+
+    /**
+     * 切换当前语言。文本持有者不会缓存翻译结果，因此切换后下一次解析与绘制会使用新语言；
+     * {@link #getLanguageVersion()} 为需要语言失效判断的显示缓存提供单调递增的版本号。
+     */
+    public static void setCurLang (LangPack langPack) {
+        if (langPack == null) {
+            throw new IllegalArgumentException("langPack must not be null");
+        }
+        if (curLang == langPack) return;
+        curLang = langPack;
+        languageVersion++;
+    }
+
+    /** 每次切换语言时递增。 */
+    public static int getLanguageVersion () {
+        return languageVersion;
     }
 }

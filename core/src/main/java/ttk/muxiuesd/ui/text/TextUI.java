@@ -12,31 +12,39 @@ import ttk.muxiuesd.util.TextUtil;
 /**
  * 文本UI组件。
  * <p>{@link #getX()}、{@link #getY()} 是文本行的左上角。{@code renderSize} 是实际显示像素大小，
- * 不是字体栅格大小，也不是缩放倍率。文本按带颜色标记的文本绘制和测量。</p>
+ * 不是字体栅格大小，也不是缩放倍率。组件持有 {@link Text}，每次绘制和测宽时才解析当前语言及
+ * 动态参数；解析结果的 {@code &&x} 颜色标记交给 {@link TextUtil} 的共享 run 模型处理和绘制。</p>
  * */
 public class TextUI extends UIComponent {
     public static final float DEFAULT_RENDER_SIZE = Fonts.MC_RENDER_SIZE;
 
-    private String text;
+    private Text text;
     private FontHolder fontHolder;
     private float renderSize;
 
     public TextUI () {
-        this("Null");
+        this(Text.literal("Null"));
     }
     public TextUI (String text) {
-        this(Fonts.MC, text, DEFAULT_RENDER_SIZE);
+        this(Text.literal(text));
     }
     public TextUI (FontHolder fontHolder, String text, float renderSize) {
-        this.text = text;
+        this(fontHolder, Text.literal(text), renderSize);
+    }
+    public TextUI (Text text) {
+        this(Fonts.MC, text, DEFAULT_RENDER_SIZE);
+    }
+    public TextUI (FontHolder fontHolder, Text text, float renderSize) {
+        this.text = text == null ? Text.literal("") : text;
         this.fontHolder = fontHolder;
         this.setRenderSize(renderSize);
     }
 
     @Override
     public void draw (Batch batch, UIPanel parent) {
+        String resolved = this.getText().getString();
         try (TextUtil.FontScope font = TextUtil.useFont(this.getFontHolder(), this.getRenderSize())) {
-            font.drawColored(batch, this.getText(), this.getX(),
+            font.drawColored(batch, resolved, this.getX(),
                 font.baselineFromTop(this.getY()), Color.WHITE);
         }
     }
@@ -45,16 +53,22 @@ public class TextUI extends UIComponent {
      * 获取整个文本按当前实际显示大小渲染出来的宽度。
      * */
     public float getRenderWidth () {
-        return TextUtil.getTextRenderWidth(this.getFontHolder(), this.getRenderSize(), this.getText());
+        return TextUtil.getTextRenderWidth(this.getFontHolder(), this.getRenderSize(), this.getText().getString());
     }
 
-    public String getText () {
+    /** 组件持有的文本来源；绘制时解析，而不是在 setText 时固化。 */
+    public Text getText () {
         return this.text;
     }
 
-    public TextUI setText (String text) {
-        this.text = text;
+    public TextUI setText (Text text) {
+        this.text = text == null ? Text.literal("") : text;
         return this;
+    }
+
+    /** 便捷重载：直接提供的字符串作为字面文本，不查语言包。 */
+    public TextUI setText (String text) {
+        return this.setText(Text.literal(text));
     }
 
     public FontHolder getFontHolder () {

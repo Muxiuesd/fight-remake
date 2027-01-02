@@ -1,5 +1,6 @@
 package ttk.muxiuesd.ui.components;
 
+import ttk.muxiuesd.Fight;
 import ttk.muxiuesd.ui.text.Text;
 import ttk.muxiuesd.world.entity.player.GameMode;
 
@@ -22,7 +23,7 @@ public class GameModeSwitchButtonUI extends FightUITextButton {
     }
 
     private static Text createModeText (GameMode gameMode) {
-        return new Text().add(gameMode.getDisplayName()).build();
+        return Text.ofText(Fight.ID(gameMode == GameMode.CREATIVE ? "game_mode_creative" : "game_mode_survival"));
     }
 
     /**

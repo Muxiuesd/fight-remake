@@ -14,6 +14,7 @@ import ttk.muxiuesd.ui.abs.FightUIScreen;
 import ttk.muxiuesd.ui.components.CreateNewWorldButtonUI;
 import ttk.muxiuesd.ui.components.FightUITextField;
 import ttk.muxiuesd.ui.components.GameModeSwitchButtonUI;
+import ttk.muxiuesd.ui.text.Text;
 import ttk.muxiuesd.util.Util;
 import ttk.muxiuesd.world.WorldInfo;
 
@@ -27,8 +28,10 @@ public class CreateNewWorldUIScreen extends FightUIScreen {
     private static final float INPUT_WIDTH = 150f;
     private static final float ROW_GAP = 8f;
     private static final int MAX_INPUT_LENGTH = 50;
-    private static final String WORLD_NAME_TIP = "请输入世界名称（50字符以内）";
-    private static final String WORLD_SEED_TIP = "请输入世界种子（50字符以内）";
+    private static final Text WORLD_NAME_TIP = Text.ofText(Fight.ID("create_new_world_name_tip"));
+    private static final Text WORLD_SEED_TIP = Text.ofText(Fight.ID("create_new_world_seed_tip"));
+    private static final Text WORLD_NAME_EMPTY = Text.ofText(Fight.ID("create_new_world_name_empty"));
+    private static final Text WORLD_NAME_USED = Text.ofText(Fight.ID("create_new_world_name_used"));
 
     private final UITextField worldNameTextField;
     private final UITextField worldSeedTextField;
@@ -90,7 +93,7 @@ public class CreateNewWorldUIScreen extends FightUIScreen {
         if (filteredWorldName.isEmpty()) {
             Log.error(TAG, "世界名称非法：" + worldName + " 不可创建！");
             this.worldNameTextField
-                .setTipText("别让名称空白！")
+                .setTipText(WORLD_NAME_EMPTY)
                 .setTipTextColor(Color.RED);
             return;
         }
@@ -100,7 +103,7 @@ public class CreateNewWorldUIScreen extends FightUIScreen {
         if (UnifiedFileUtil.dirExists(worldSavePath)) {
             this.worldNameTextField.setText("");
             this.worldNameTextField
-                .setTipText("该名称已被使用，请更换名称！")
+                .setTipText(WORLD_NAME_USED)
                 .setTipTextColor(Color.RED);
             return;
         }

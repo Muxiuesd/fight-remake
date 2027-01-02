@@ -11,7 +11,9 @@ import com.badlogic.gdx.math.Vector2;
 import game.muxiuesd.bedrockcore.app.ui.abs.UIComponent;
 import game.muxiuesd.bedrockcore.font.FontHolder;
 import game.muxiuesd.bedrockcore.util.ScissorUtil;
+import ttk.muxiuesd.Fight;
 import ttk.muxiuesd.registry.Fonts;
+import ttk.muxiuesd.ui.text.Text;
 import ttk.muxiuesd.render.camera.GUICamera;
 import ttk.muxiuesd.util.TextUtil;
 import ttk.muxiuesd.util.Util;
@@ -38,7 +40,7 @@ public class UITextField extends UIComponent {
 
     private StringBuilder textStringBuilder;//当前的文本构建者
     private int maxLength;                  //最大字符数
-    private String tipText;                 //提示文本
+    private Text tipText;                   //提示文本；输入缓冲区本身保持为 String
     private FontHolder fontHolder;          //字体持有
     private float renderSize;               //字体实际显示大小，与 FontHolder 的栅格大小无关
     private Color textColor;                //输入文本字体的渲染颜色
@@ -85,7 +87,7 @@ public class UITextField extends UIComponent {
         this.renderSize = Fonts.MC_RENDER_SIZE;
         this.textStringBuilder = new StringBuilder();
         this.maxLength = 100;
-        this.tipText = "请输入文本";
+        this.tipText = Text.ofText(Fight.ID("text_field_default_tip"));
         this.textColor = Color.WHITE;
         this.tipTextColor = Color.YELLOW;
 
@@ -202,7 +204,7 @@ public class UITextField extends UIComponent {
         String displayText = this.textStringBuilder.toString();
         Color displayColor = this.textColor;
         if (this.textStringBuilder.isEmpty()) {
-            displayText = this.tipText;
+            displayText = this.tipText.getString();
             displayColor = this.tipTextColor;
         }
 
@@ -529,9 +531,15 @@ public class UITextField extends UIComponent {
         return this;
     }
 
-    public UITextField setTipText (String tipText) {
-        this.tipText = tipText;
+    /** 提示文字持有 Text，绘制时才解析当前语言。输入框中的用户内容仍为 String。 */
+    public UITextField setTipText (Text tipText) {
+        this.tipText = tipText == null ? Text.literal("") : tipText;
         return this;
+    }
+
+    /** 直接给定字符串时作为字面提示，不查语言包。 */
+    public UITextField setTipText (String tipText) {
+        return this.setTipText(Text.literal(tipText));
     }
 
     // 样式设置方法（链式调用）
@@ -550,7 +558,7 @@ public class UITextField extends UIComponent {
         return this.textColor;
     }
 
-    public String getTipText () {
+    public Text getTipText () {
         return this.tipText;
     }
 

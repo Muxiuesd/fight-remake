@@ -2,8 +2,6 @@ package ttk.muxiuesd.ui.components.chat;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.math.GridPoint2;
 import game.muxiuesd.bedrockcore.app.ui.abs.UIComponent;
 import game.muxiuesd.bedrockcore.app.ui.components.UIPanel;
@@ -31,7 +29,6 @@ public class ChatMessageWidget extends UIComponent {
     private final ChatMessage message;
     private final long messageId;
     private final ArrayList<TextLine> lines = new ArrayList<>();
-    private final GlyphLayout measureLayout = new GlyphLayout();
 
     private float ascent;
     private float rowHeight;
@@ -60,14 +57,16 @@ public class ChatMessageWidget extends UIComponent {
         }
 
         try (TextUtil.FontScope fontScope = TextUtil.useFont(Fonts.MC, FONT_RENDER_SIZE)) {
-            BitmapFont font = fontScope.getFont();
             //字体度量已随实际显示大小更新，不能再乘缩放倍率。
             float lineHeight = fontScope.getLineHeight();
             this.ascent = fontScope.getAscent();
             this.rowHeight = lineHeight + TEXT_PADDING_Y * 2f;
             this.rowStep = this.rowHeight + ROW_SPACING;
             this.lines.clear();
-            if (maxTextWidth > 0f) this.wrapText(text, font, maxTextWidth);
+            if (maxTextWidth > 0f) {
+                TextUtil.ColoredText colored = TextUtil.parseColored(text, this.getDefaultTextColor());
+                this.wrapText(colored, fontScope, maxTextWidth);
+            }
         }
 
         this.lastText = text;
@@ -112,14 +111,8 @@ public class ChatMessageWidget extends UIComponent {
 
         float oldPackedColor = batch.getPackedColor();
         try (TextUtil.FontScope fontScope = TextUtil.useFont(Fonts.MC, FONT_RENDER_SIZE)) {
-            BitmapFont font = fontScope.getFont();
             float x = this.getAbsX();
             float y = this.getAbsY();
-            Color textColor = switch (this.message.getType()) {
-                case SYSTEM -> SYSTEM_TEXT_COLOR;
-                case ERROR -> ERROR_TEXT_COLOR;
-                default -> Color.WHITE;
-            };
             //从可见窗口最下面一行向上画；行下标越大越靠下。
             for (int i = this.firstVisibleRow; i < this.firstVisibleRow + this.visibleRowCount; i++) {
                 int distanceFromBottom = this.firstVisibleRow + this.visibleRowCount - 1 - i;
@@ -128,10 +121,8 @@ public class ChatMessageWidget extends UIComponent {
                 batch.setColor(0f, 0f, 0f, BACKGROUND_ALPHA);
                 batch.draw(Util.getWhitePixel(), x, rowBottom,
                     line.width + TEXT_PADDING_X * 2f, this.rowHeight);
-                batch.setColor(Color.WHITE);
-                font.setColor(textColor);
-                //直接用字体绘制，避免把玩家输入里的&&x误当成颜色控制标记。
-                font.draw(batch, line.text, x + TEXT_PADDING_X,
+                //按已经解析好的 run 绘制；类型默认色只是解析时的默认颜色，标记仍可覆盖它。
+                fontScope.drawColored(batch, line.colored, x + TEXT_PADDING_X,
                     fontScope.baselineFromTop(rowBottom + this.rowHeight - TEXT_PADDING_Y));
             }
         } finally {
@@ -139,43 +130,51 @@ public class ChatMessageWidget extends UIComponent {
         }
     }
 
+    private Color getDefaultTextColor () {
+        return switch (this.message.getType()) {
+            case SYSTEM -> SYSTEM_TEXT_COLOR;
+            case ERROR -> ERROR_TEXT_COLOR;
+            default -> Color.WHITE;
+        };
+    }
+
     /**
      * 按字符换行并记录每行的显示宽度，使每行文字连同背景不超过消息栏的最大宽度。
      * 换行产生的显示行仍属于同一个消息组件。
      */
-    private void wrapText (String text, BitmapFont font, float maxTextWidth) {
-        StringBuilder line = new StringBuilder();
-        int index = 0;
-        while (index < text.length()) {
-            int codePoint = text.codePointAt(index);
-            int charCount = Character.charCount(codePoint);
-            if (codePoint == '\n' || codePoint == '\r') {
-                this.addLine(line, font);
-                line.setLength(0);
+    private void wrapText (TextUtil.ColoredText source, TextUtil.FontScope fontScope, float maxTextWidth) {
+        TextUtil.ColoredText line = TextUtil.ColoredText.EMPTY;
+        for (TextUtil.TextRun run : source.getRuns()) {
+            String runText = run.getText();
+            int index = 0;
+            while (index < runText.length()) {
+                int codePoint = runText.codePointAt(index);
+                int charCount = Character.charCount(codePoint);
+                String glyph = runText.substring(index, index + charCount);
                 index += charCount;
-                continue;
-            }
+                if (codePoint == '\n' || codePoint == '\r') {
+                    this.addLine(line, fontScope);
+                    line = TextUtil.ColoredText.EMPTY;
+                    continue;
+                }
 
-            int lengthBefore = line.length();
-            line.appendCodePoint(codePoint);
-            this.measureLayout.setText(font, line.toString());
-            if (this.measureLayout.width > maxTextWidth && lengthBefore > 0) {
-                //当前字符放不下：先输出之前已经放下的部分，再把这个字符留给下一行。
-                line.setLength(lengthBefore);
-                this.addLine(line, font);
-                line.setLength(0);
-                if (codePoint != ' ') line.appendCodePoint(codePoint);
+                TextUtil.ColoredText candidate = line.appendRun(glyph, run.getColor());
+                if (candidate.measure(fontScope) > maxTextWidth && !line.isEmpty()) {
+                    //当前字符放不下：先输出之前已经放下的部分，再把这个字符留给下一行。
+                    this.addLine(line, fontScope);
+                    line = codePoint == ' ' ? TextUtil.ColoredText.EMPTY
+                        : TextUtil.ColoredText.EMPTY.appendRun(glyph, run.getColor());
+                } else {
+                    line = candidate;
+                }
             }
-            index += charCount;
         }
-        this.addLine(line, font);
+        this.addLine(line, fontScope);
     }
 
-    private void addLine (StringBuilder line, BitmapFont font) {
-        if (line.length() == 0) return;
-        String text = line.toString();
-        this.measureLayout.setText(font, text);
-        this.lines.add(new TextLine(text, this.measureLayout.width));
+    private void addLine (TextUtil.ColoredText line, TextUtil.FontScope fontScope) {
+        if (line.isEmpty()) return;
+        this.lines.add(new TextLine(line, line.measure(fontScope)));
     }
 
     public ChatMessage getMessage () {
@@ -192,7 +191,12 @@ public class ChatMessageWidget extends UIComponent {
     }
 
     public String getLineText (int index) {
-        return this.lines.get(index).text;
+        return this.lines.get(index).colored.getPlainText();
+    }
+
+    /** 一条已经解析并完成可见字符折行的彩色文本，不包含颜色标记。 */
+    public TextUtil.ColoredText getLineColoredText (int index) {
+        return this.lines.get(index).colored;
     }
 
     public float getLineWidth (int index) {
@@ -219,11 +223,11 @@ public class ChatMessageWidget extends UIComponent {
 
     /** 一条已经完成换行的可视文本行，仅属于所在的消息组件。 */
     private static final class TextLine {
-        private final String text;
+        private final TextUtil.ColoredText colored;
         private final float width;
 
-        private TextLine (String text, float width) {
-            this.text = text;
+        private TextLine (TextUtil.ColoredText colored, float width) {
+            this.colored = colored;
             this.width = width;
         }
     }
